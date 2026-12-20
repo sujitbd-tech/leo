@@ -1,0 +1,88 @@
+package app.sathi
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+
+object ReminderStore {
+    data class Reminder(val id: Int, val title: String, val timeMillis: Long)
+
+    private fun sp(c: Context) = c.getSharedPreferences("reminders", Context.MODE_PRIVATE)
+
+    fun all(c: Context): List<Reminder> {
+        val arr = JSONArray(sp(c).getString("list", "[]") ?: "[]")
+        val out = ArrayList<Reminder>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            out.add(Reminder(o.getInt("id"), o.getString("title"), o.getLong("time")))
+        }
+        return out.sortedBy { it.timeMillis }
+    }
+
+    private fun save(c: Context, list: List<Reminder>) {
+        val arr = JSONArray()
+        for (r in list) {
+            arr.put(JSONObject().put("id", r.id).put("title", r.title).put("time", r.timeMillis))
+        }
+        sp(c).edit().putString("list", arr.toString()).apply()
+    }
+
+    private fun nextId(c: Context): Int {
+        val n = sp(c).getInt("next", 1)
+        sp(c).edit().putInt("next", n + 1).apply()
+        return n
+    }
+
+    fun add(c: Context, title: String, timeMillis: Long): Reminder {
+        val r = Reminder(nextId(c), title, timeMillis)
+        save(c, all(c) + r)
+        schedule(c, r)
+        return r
+    }
+
+    fun remove(c: Context, id: Int): Boolean {
+        val list = all(c)
+        val found = list.any { it.id == id }
+        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        am.cancel(pending(c, id, ""))
+        save(c, list.filter { it.id != id })
+        return found
+    }
+
+    private fun pending(c: Context, id: Int, title: String): PendingIntent {
+        val i = Intent(c, ReminderReceiver::class.java)
+            .putExtra("id", id)
+            .putExtra("title", title)
+        return PendingIntent.getBroadcast(
+            c, id, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun schedule(c: Context, r: Reminder) {
+        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = pending(c, r.id, r.title)
+        val canExact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        if (canExact) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, r.timeMillis, pi)
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, r.timeMillis, pi)
+        }
+    }
+
+    /** Called after phone reboot: alarms are lost on reboot, so set them again. */
+    fun rescheduleAll(c: Context) {
+        val now = System.currentTimeMillis()
+        for (r in all(c)) {
+            if (r.timeMillis > now) {
+                schedule(c, r)
+            } else {
+                Notif.show(c, r.id, r.title)
+                remove(c, r.id)
+            }
+        }
+    }
+}

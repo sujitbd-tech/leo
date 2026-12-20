@@ -1,0 +1,140 @@
+package app.sathi
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** Settings screen: put your API key here, give permissions, test. */
+class MainActivity : Activity() {
+
+    private lateinit var keyEdit: EditText
+    private lateinit var modelEdit: EditText
+    private lateinit var langSpinner: Spinner
+    private lateinit var remindersView: TextView
+    private val langCodes = arrayOf("bn-BD", "en-US")
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setPadding(dp(20), dp(24), dp(20), dp(32))
+
+        fun text(s: String, size: Float, bold: Boolean = false, color: String = "#222222"): TextView {
+            val t = TextView(this)
+            t.text = s
+            t.textSize = size
+            t.setTextColor(Color.parseColor(color))
+            if (bold) t.setTypeface(t.typeface, Typeface.BOLD)
+            t.setPadding(0, dp(12), 0, dp(4))
+            return t
+        }
+
+        root.addView(text("Leo", 30f, true, "#1B8A5A"))
+        root.addView(text("তোমার ব্যক্তিগত ভয়েস অ্যাসিস্ট্যান্ট", 15f, false, "#666666"))
+
+        // ----- settings -----
+        root.addView(text("১. Claude API key", 17f, true))
+        keyEdit = EditText(this)
+        keyEdit.hint = "sk-ant-..."
+        keyEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        keyEdit.setSingleLine(true)
+        keyEdit.setText(Prefs.apiKey(this))
+        root.addView(keyEdit)
+
+        root.addView(text("মডেল (না বুঝলে যেমন আছে তেমনই রাখো)", 14f, false, "#666666"))
+        modelEdit = EditText(this)
+        modelEdit.setSingleLine(true)
+        modelEdit.setText(Prefs.model(this))
+        root.addView(modelEdit)
+
+        root.addView(text("তুমি কোন ভাষায় বলবে?", 14f, false, "#666666"))
+        langSpinner = Spinner(this)
+        langSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            arrayOf("বাংলা", "English")
+        )
+        langSpinner.setSelection(langCodes.indexOf(Prefs.lang(this)).coerceAtLeast(0))
+        root.addView(langSpinner)
+
+        val save = Button(this)
+        save.text = "সেভ করো"
+        save.setOnClickListener {
+            Prefs.setApiKey(this, keyEdit.text.toString())
+            Prefs.setModel(this, modelEdit.text.toString())
+            Prefs.setLang(this, langCodes[langSpinner.selectedItemPosition])
+            Toast.makeText(this, "সেভ হয়েছে ✅", Toast.LENGTH_SHORT).show()
+        }
+        root.addView(save)
+
+        // ----- permissions -----
+        root.addView(text("২. অনুমতি", 17f, true))
+        val perm = Button(this)
+        perm.text = "মাইক ও নোটিফিকেশনের অনুমতি দাও"
+        perm.setOnClickListener {
+            val list = ArrayList<String>()
+            list.add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) list.add(Manifest.permission.POST_NOTIFICATIONS)
+            requestPermissions(list.toTypedArray(), 10)
+        }
+        root.addView(perm)
+
+        // ----- test -----
+        root.addView(text("৩. টেস্ট করো", 17f, true))
+        val test = Button(this)
+        test.text = "🎤  Leo কে ডাকো"
+        test.setOnClickListener { startActivity(Intent(this, AssistantActivity::class.java)) }
+        root.addView(test)
+
+        // ----- how to add shortcut -----
+        root.addView(text("৪. মাইক বাটন বসাও", 17f, true))
+        root.addView(
+            text(
+                "• নোটিফিকেশন প্যানেল নামিয়ে ✏️ (Edit) চাপো, তারপর \"Leo\" টাইল টেনে ওপরে আনো।\n" +
+                    "• হোম স্ক্রিনে ফাঁকা জায়গায় লং-প্রেস করো > Widgets > Leo।\n" +
+                    "• অ্যাপ আইকন লং-প্রেস করলেও \"Leo কে বলো\" শর্টকাট পাবে।",
+                15f, false, "#444444"
+            )
+        )
+
+        // ----- reminders -----
+        root.addView(text("আসন্ন রিমাইন্ডার", 17f, true))
+        remindersView = text("", 15f, false, "#444444")
+        root.addView(remindersView)
+
+        val sv = ScrollView(this)
+        sv.addView(root)
+        setContentView(sv)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val list = ReminderStore.all(this)
+        val fmt = DateTimeFormatter.ofPattern("dd/MM  HH:mm")
+        remindersView.text = if (list.isEmpty()) "কোনো রিমাইন্ডার নেই।" else list.joinToString("\n") {
+            val t = LocalDateTime.ofInstant(Instant.ofEpochMilli(it.timeMillis), ZoneId.systemDefault())
+            "• ${t.format(fmt)}  —  ${it.title}"
+        }
+        remindersView.visibility = View.VISIBLE
+    }
+}
