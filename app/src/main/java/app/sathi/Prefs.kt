@@ -38,6 +38,10 @@ object Prefs {
     fun activeKey(c: Context): String =
         if (provider(c) == "claude") apiKey(c) else geminiKey(c)
 
+    /** "system" (follow the phone), "light" or "dark" */
+    fun themeMode(c: Context): String = sp(c).getString("theme", "system") ?: "system"
+    fun setThemeMode(c: Context, v: String) = sp(c).edit().putString("theme", v).apply()
+
     fun lang(c: Context): String = sp(c).getString("lang", "bn-BD") ?: "bn-BD"
     fun setLang(c: Context, v: String) = sp(c).edit().putString("lang", v).apply()
 }

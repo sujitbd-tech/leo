@@ -4,9 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,99 +11,110 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.util.Calendar
 
-/** Home screen: big mic button, upcoming reminders, update banner. Keys and options live in Settings. */
+/** Home screen: big mic, upcoming reminders, update banner. Keys and options live in Settings. */
 class MainActivity : Activity() {
 
+    private lateinit var p: Pal
+    private lateinit var greetView: TextView
+    private lateinit var updateCard: LinearLayout
     private lateinit var updateText: TextView
-    private lateinit var updateBtn: Button
+    private lateinit var updateBar: ProgressBar
+    private lateinit var updateBtn: TextView
     private lateinit var keyNotice: TextView
-    private lateinit var remindersView: TextView
+    private lateinit var remindersBox: LinearLayout
     private var updating = false
     private var checking = false
     private var autoTried = ""
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = Ui.dp(this, v)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        p = Ui.pal(this)
+        Ui.styleWindow(this, p)
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(20), dp(24), dp(20), dp(32))
+        root.setPadding(dp(20), dp(20), dp(20), dp(32))
 
-        fun text(s: String, size: Float, bold: Boolean = false, color: String = "#222222"): TextView {
-            val t = TextView(this)
-            t.text = s
-            t.textSize = size
-            t.setTextColor(Color.parseColor(color))
-            if (bold) t.setTypeface(t.typeface, Typeface.BOLD)
-            t.setPadding(0, dp(12), 0, dp(4))
-            return t
-        }
-
-        // top row: name + settings
+        // top row: logo + name + settings
         val top = LinearLayout(this)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
-        val name = text("Leo", 30f, true, "#1B8A5A")
+        val logo = FrameLayout(this)
+        logo.background = Ui.rounded(this, p.accent, 12f)
+        logo.addView(
+            Ui.icon(this, R.drawable.ic_mic, p.onAccent, 20),
+            FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+        )
+        top.addView(logo, LinearLayout.LayoutParams(dp(36), dp(36)))
+        val name = Ui.tv(this, "Leo", 24f, p.text, true)
+        name.setPadding(dp(10), 0, 0, 0)
         top.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val gear = Button(this)
-        gear.text = "⚙ সেটিংস"
-        gear.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        top.addView(gear)
+        top.addView(Ui.roundIconButton(this, p, R.drawable.ic_sliders, "সেটিংস") {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        })
         root.addView(top)
 
-        root.addView(text("তোমার ব্যক্তিগত ভয়েস অ্যাসিস্ট্যান্ট", 15f, false, "#666666"))
-
         // update banner (hidden until a new version is found)
-        updateText = text("", 15f, true, "#B26A00")
-        updateText.visibility = View.GONE
-        root.addView(updateText)
-        updateBtn = Button(this)
-        updateBtn.text = "আপডেট করো"
+        updateCard = Ui.card(this, p)
+        updateCard.visibility = View.GONE
+        updateText = Ui.tv(this, "", 15f, p.text, true)
+        updateCard.addView(updateText)
+        updateBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        updateBar.max = 100
+        updateBar.progressTintList = android.content.res.ColorStateList.valueOf(p.accent)
+        updateBar.visibility = View.GONE
+        updateCard.addView(updateBar, Ui.lp(8, this))
+        updateBtn = Ui.primaryButton(this, p, "আপডেট করো") {}
         updateBtn.visibility = View.GONE
-        root.addView(updateBtn)
+        updateCard.addView(updateBtn, Ui.lp(10, this))
+        root.addView(updateCard, Ui.lp(16, this))
+
+        // greeting
+        greetView = Ui.tv(this, "", 15f, p.muted)
+        root.addView(greetView, Ui.lp(22, this))
+        val ask = Ui.tv(this, "আজ কী করতে পারি?", 28f, p.text, true)
+        root.addView(ask, Ui.lp(2, this))
 
         // missing key notice
-        keyNotice = text("আগে ⚙ সেটিংসে গিয়ে API key বসাও, তারপর Leo-কে ডাকতে পারবে।", 15f, true, "#B00020")
+        keyNotice = Ui.tv(this, "আগে ⚙ সেটিংসে গিয়ে API key বসাও, তারপর Leo-কে ডাকতে পারবে।", 14f, p.warnFg, true)
+        keyNotice.background = Ui.rounded(this, p.warnBg, 14f)
+        keyNotice.setPadding(dp(14), dp(10), dp(14), dp(10))
+        keyNotice.isClickable = true
+        keyNotice.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         keyNotice.visibility = View.GONE
-        root.addView(keyNotice)
+        root.addView(keyNotice, Ui.lp(14, this))
 
-        root.addView(text("শুভ দিন! আজ কী করতে পারি?", 22f, true))
-
-        // big mic button
-        val mic = Button(this)
-        mic.text = "🎤"
-        mic.textSize = 52f
-        mic.setTextColor(Color.WHITE)
-        val circle = GradientDrawable()
-        circle.shape = GradientDrawable.OVAL
-        circle.setColor(Color.parseColor("#1B8A5A"))
-        mic.background = circle
+        // big mic
+        val mic = MicView(this, p.dark, p.accent)
+        mic.contentDescription = "Leo-কে বলো"
         mic.setOnClickListener { startActivity(Intent(this, AssistantActivity::class.java)) }
-        val micLp = LinearLayout.LayoutParams(dp(150), dp(150))
+        val micLp = LinearLayout.LayoutParams(dp(230), dp(230))
         micLp.gravity = Gravity.CENTER_HORIZONTAL
-        micLp.topMargin = dp(24)
+        micLp.topMargin = dp(18)
         root.addView(mic, micLp)
 
-        val hint = text("ট্যাপ করে বলো", 15f, false, "#666666")
+        val hint = Ui.tv(this, "ট্যাপ করে বলো", 15f, p.muted)
         hint.gravity = Gravity.CENTER
-        root.addView(hint)
+        root.addView(hint, Ui.lp(6, this))
 
-        root.addView(text("আসন্ন রিমাইন্ডার", 17f, true))
-        remindersView = text("", 15f, false, "#444444")
-        root.addView(remindersView)
+        // reminders
+        root.addView(Ui.tv(this, "আসন্ন রিমাইন্ডার", 17f, p.text, true), Ui.lp(26, this))
+        remindersBox = LinearLayout(this)
+        remindersBox.orientation = LinearLayout.VERTICAL
+        root.addView(remindersBox, Ui.lp(8, this))
 
         val sv = ScrollView(this)
+        sv.background = Ui.screenBg(p)
+        sv.isFillViewport = true
         sv.addView(root)
         setContentView(sv)
 
@@ -136,8 +144,8 @@ class MainActivity : Activity() {
     }
 
     private fun offerUpdate(info: Updater.Info) {
-        updateText.text = "🔄 নতুন ভার্সন ${info.tag} পাওয়া গেছে"
-        updateText.visibility = View.VISIBLE
+        updateText.text = "নতুন ভার্সন ${info.tag} পাওয়া গেছে"
+        updateCard.visibility = View.VISIBLE
         updateBtn.visibility = View.VISIBLE
         updateBtn.setOnClickListener { startUpdate(info) }
         // start by itself once per app launch; if the user cancels, only the button restarts it
@@ -158,12 +166,18 @@ class MainActivity : Activity() {
         }
         updating = true
         updateBtn.isEnabled = false
-        updateText.text = "⬇️ ${info.tag} নামছে…"
+        updateBtn.alpha = 0.5f
+        updateBar.progress = 0
+        updateBar.visibility = View.VISIBLE
+        updateText.text = "${info.tag} নামছে…"
         Thread {
             var error: String? = null
             try {
-                Updater.downloadAndInstall(this, info) { p ->
-                    runOnUiThread { updateText.text = "⬇️ ${info.tag} নামছে… $p%" }
+                Updater.downloadAndInstall(this, info) { pct ->
+                    runOnUiThread {
+                        updateText.text = "${info.tag} নামছে… ${Ui.bn(pct.toString())}%"
+                        updateBar.progress = pct
+                    }
                 }
             } catch (e: Exception) {
                 error = e.message ?: e.javaClass.simpleName
@@ -171,8 +185,10 @@ class MainActivity : Activity() {
             runOnUiThread {
                 updating = false
                 updateBtn.isEnabled = true
+                updateBtn.alpha = 1f
+                updateBar.visibility = View.GONE
                 updateText.text = if (error == null) {
-                    "✅ নামানো শেষ। ইনস্টল নিশ্চিত করো (প্রয়োজন হলে)।"
+                    "নামানো শেষ। ইনস্টল নিশ্চিত করো (প্রয়োজন হলে)।"
                 } else {
                     "আপডেট হয়নি: $error। আবার চাপো।"
                 }
@@ -182,13 +198,44 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // the look changed from Settings (or the phone switched mode): rebuild
+        if (Ui.pal(this).dark != p.dark) {
+            recreate()
+            return
+        }
+        greetView.text = Ui.greeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
         keyNotice.visibility = if (Prefs.activeKey(this).isBlank()) View.VISIBLE else View.GONE
         checkForUpdate()
-        val list = ReminderStore.all(this)
-        val fmt = DateTimeFormatter.ofPattern("dd/MM  HH:mm")
-        remindersView.text = if (list.isEmpty()) "কোনো রিমাইন্ডার নেই।" else list.joinToString("\n") {
-            val t = LocalDateTime.ofInstant(Instant.ofEpochMilli(it.timeMillis), ZoneId.systemDefault())
-            "• ${t.format(fmt)}  —  ${it.title}"
+
+        remindersBox.removeAllViews()
+        val list = ReminderStore.all(this).sortedBy { it.timeMillis }
+        if (list.isEmpty()) {
+            remindersBox.addView(Ui.tv(this, "কোনো রিমাইন্ডার নেই।", 15f, p.muted))
+        } else {
+            for (r in list) {
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(dp(14), dp(12), dp(14), dp(12))
+                row.background = Ui.rounded(this, p.surface, 18f, p.border)
+
+                val bell = FrameLayout(this)
+                bell.background = Ui.rounded(this, p.tint, 12f)
+                bell.addView(
+                    Ui.icon(this, R.drawable.ic_bell, p.accent, 20),
+                    FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+                )
+                row.addView(bell, LinearLayout.LayoutParams(dp(40), dp(40)))
+
+                val col = LinearLayout(this)
+                col.orientation = LinearLayout.VERTICAL
+                col.setPadding(dp(12), 0, 0, 0)
+                col.addView(Ui.tv(this, r.title, 16f, p.text, true))
+                col.addView(Ui.tv(this, Ui.whenText(r.timeMillis), 13f, p.muted))
+                row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                remindersBox.addView(row, Ui.lp(8, this))
+            }
         }
     }
 }
