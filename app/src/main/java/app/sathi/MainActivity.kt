@@ -25,9 +25,13 @@ import java.time.format.DateTimeFormatter
 /** Settings screen: put your API key here, give permissions, test. */
 class MainActivity : Activity() {
 
+    private lateinit var geminiKeyEdit: EditText
+    private lateinit var geminiModelEdit: EditText
     private lateinit var keyEdit: EditText
     private lateinit var modelEdit: EditText
+    private lateinit var providerSpinner: Spinner
     private lateinit var langSpinner: Spinner
+    private val providerCodes = arrayOf("gemini", "claude")
     private lateinit var remindersView: TextView
     private val langCodes = arrayOf("bn-BD", "en-US")
 
@@ -54,7 +58,30 @@ class MainActivity : Activity() {
         root.addView(text("তোমার ব্যক্তিগত ভয়েস অ্যাসিস্ট্যান্ট", 15f, false, "#666666"))
 
         // ----- settings -----
-        root.addView(text("১. Claude API key", 17f, true))
+        root.addView(text("১. Leo-র মস্তিষ্ক", 17f, true))
+        providerSpinner = Spinner(this)
+        providerSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            arrayOf("Gemini (ফ্রি)", "Claude (টাকা লাগে)")
+        )
+        providerSpinner.setSelection(providerCodes.indexOf(Prefs.provider(this)).coerceAtLeast(0))
+        root.addView(providerSpinner)
+
+        root.addView(text("Gemini API key (ফ্রি: aistudio.google.com)", 14f, false, "#666666"))
+        geminiKeyEdit = EditText(this)
+        geminiKeyEdit.hint = "AIza..."
+        geminiKeyEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        geminiKeyEdit.setSingleLine(true)
+        geminiKeyEdit.setText(Prefs.geminiKey(this))
+        root.addView(geminiKeyEdit)
+
+        root.addView(text("Gemini মডেল (না বুঝলে যেমন আছে তেমনই রাখো)", 14f, false, "#666666"))
+        geminiModelEdit = EditText(this)
+        geminiModelEdit.setSingleLine(true)
+        geminiModelEdit.setText(Prefs.geminiModel(this))
+        root.addView(geminiModelEdit)
+
+        root.addView(text("Claude API key (ঐচ্ছিক, টাকা লাগে)", 14f, false, "#666666"))
         keyEdit = EditText(this)
         keyEdit.hint = "sk-ant-..."
         keyEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -62,7 +89,7 @@ class MainActivity : Activity() {
         keyEdit.setText(Prefs.apiKey(this))
         root.addView(keyEdit)
 
-        root.addView(text("মডেল (না বুঝলে যেমন আছে তেমনই রাখো)", 14f, false, "#666666"))
+        root.addView(text("Claude মডেল", 14f, false, "#666666"))
         modelEdit = EditText(this)
         modelEdit.setSingleLine(true)
         modelEdit.setText(Prefs.model(this))
@@ -80,6 +107,9 @@ class MainActivity : Activity() {
         val save = Button(this)
         save.text = "সেভ করো"
         save.setOnClickListener {
+            Prefs.setProvider(this, providerCodes[providerSpinner.selectedItemPosition])
+            Prefs.setGeminiKey(this, geminiKeyEdit.text.toString())
+            Prefs.setGeminiModel(this, geminiModelEdit.text.toString())
             Prefs.setApiKey(this, keyEdit.text.toString())
             Prefs.setModel(this, modelEdit.text.toString())
             Prefs.setLang(this, langCodes[langSpinner.selectedItemPosition])

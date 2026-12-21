@@ -54,7 +54,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startFlow() {
-        if (Prefs.apiKey(this).isBlank()) {
+        if (Prefs.activeKey(this).isBlank()) {
             setStatus("আগে Leo অ্যাপ খুলে API key বসাও।")
             return
         }
@@ -221,8 +221,13 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun friendly(e: Exception): String = when {
-        e is Brain.ApiException && e.code == 401 -> "API key ভুল। Leo অ্যাপের সেটিংসে ঠিক করে দাও।"
-        e is Brain.ApiException && e.code == 429 -> "অনেক বেশি রিকোয়েস্ট হয়ে গেছে, একটু পরে চেষ্টা করো।"
+        e is Brain.ApiException && (e.code == 401 ||
+            (e.code in 400..403 && (e.message ?: "").contains("API key", ignoreCase = true))) ->
+            "API key ভুল। Leo অ্যাপের সেটিংসে ঠিক করে দাও।"
+        e is Brain.ApiException && e.code == 429 ->
+            "আজকের বা এই মিনিটের ফ্রি সীমা শেষ। একটু পরে আবার চেষ্টা করো।"
+        e is Brain.ApiException && e.code == 404 ->
+            "মডেলের নাম ঠিক নেই। Leo অ্যাপের সেটিংসে মডেল ঠিক করো।"
         e is Brain.ApiException -> "API সমস্যা (${e.code}): ${e.message}"
         e is IOException -> "ইন্টারনেটে সমস্যা হয়েছে।"
         else -> "সমস্যা: ${e.message ?: "অজানা"}"
