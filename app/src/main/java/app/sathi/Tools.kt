@@ -60,6 +60,30 @@ object Tools {
         )
         .put(
             tool(
+                "add_note",
+                "Save a note (text the user wants to keep, like a shopping list or an idea) on the phone.",
+                JSONObject().put("text", str("The note text, in the user's language.")),
+                listOf("text")
+            )
+        )
+        .put(
+            tool(
+                "list_notes",
+                "List all saved notes with their ids, newest first.",
+                JSONObject(),
+                listOf()
+            )
+        )
+        .put(
+            tool(
+                "delete_note",
+                "Delete a saved note by its id (get ids from list_notes).",
+                JSONObject().put("id", num("Note id.")),
+                listOf("id")
+            )
+        )
+        .put(
+            tool(
                 "set_timer",
                 "Start a countdown timer in the phone's clock app.",
                 JSONObject()
@@ -93,6 +117,18 @@ object Tools {
                 "cancel_reminder" -> {
                     if (ReminderStore.remove(ctx, input.getInt("id"))) "OK: reminder cancelled"
                     else "ERROR: no reminder with that id"
+                }
+                "add_note" -> {
+                    val n = NoteStore.add(ctx, input.getString("text"))
+                    "OK: note #${n.id} saved"
+                }
+                "list_notes" -> {
+                    val l = NoteStore.all(ctx)
+                    if (l.isEmpty()) "No notes." else l.joinToString("\n") { "id=${it.id} | ${it.text}" }
+                }
+                "delete_note" -> {
+                    if (NoteStore.remove(ctx, input.getInt("id"))) "OK: note deleted"
+                    else "ERROR: no note with that id"
                 }
                 "set_timer" -> setTimer(ctx, input)
                 "open_app" -> openApp(ctx, input.getString("name"))

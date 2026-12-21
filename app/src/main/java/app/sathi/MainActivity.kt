@@ -29,6 +29,8 @@ class MainActivity : Activity() {
     private lateinit var updateBtn: TextView
     private lateinit var keyNotice: TextView
     private lateinit var remindersBox: LinearLayout
+    private lateinit var notesTitle: TextView
+    private lateinit var notesBox: LinearLayout
     private var updating = false
     private var checking = false
     private var autoTried = ""
@@ -111,6 +113,12 @@ class MainActivity : Activity() {
         remindersBox = LinearLayout(this)
         remindersBox.orientation = LinearLayout.VERTICAL
         root.addView(remindersBox, Ui.lp(8, this))
+
+        notesTitle = Ui.tv(this, "নোট", 17f, p.text, true)
+        root.addView(notesTitle, Ui.lp(26, this))
+        notesBox = LinearLayout(this)
+        notesBox.orientation = LinearLayout.VERTICAL
+        root.addView(notesBox, Ui.lp(8, this))
 
         val sv = ScrollView(this)
         sv.background = Ui.screenBg(p)
@@ -236,6 +244,22 @@ class MainActivity : Activity() {
 
                 remindersBox.addView(row, Ui.lp(8, this))
             }
+        }
+
+        notesBox.removeAllViews()
+        val notes = NoteStore.all(this)
+        notesTitle.visibility = if (notes.isEmpty()) View.GONE else View.VISIBLE
+        for (n in notes) {
+            val t = Ui.tv(this, n.text, 15f, p.text)
+            t.setPadding(dp(14), dp(12), dp(14), dp(12))
+            t.background = Ui.rounded(this, p.surface, 18f, p.border)
+            t.setOnLongClickListener {
+                NoteStore.remove(this, n.id)
+                android.widget.Toast.makeText(this, "নোট মুছে ফেলা হয়েছে", android.widget.Toast.LENGTH_SHORT).show()
+                onResume()
+                true
+            }
+            notesBox.addView(t, Ui.lp(8, this))
         }
     }
 }
