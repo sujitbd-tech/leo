@@ -83,11 +83,25 @@ object ReminderStore {
     private fun schedule(c: Context, r: Reminder) {
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = pending(c, r.id, r.title)
-        val canExact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
-        if (canExact) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, r.timeMillis, pi)
-        } else {
+        // an "alarm clock" alarm is the most reliable kind: phones do not delay or kill it in battery saving
+        val show = PendingIntent.getActivity(
+            c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        try {
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(r.timeMillis, show), pi)
+        } catch (e: Exception) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, r.timeMillis, pi)
+        }
+    }
+
+    /** Reminders whose time has passed without ringing (phone killed the alarm): show them now. */
+    fun catchUp(c: Context) {
+        val now = System.currentTimeMillis()
+        for (r in all(c)) {
+            if (r.timeMillis <= now) {
+                Notif.show(c, r.id, r.title)
+                fired(c, r.id)
+            }
         }
     }
 

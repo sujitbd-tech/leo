@@ -219,6 +219,7 @@ class MainActivity : Activity() {
             recreate()
             return
         }
+        ReminderStore.catchUp(this)
         greetView.text = Ui.greeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
         keyNotice.visibility = if (Prefs.activeKey(this).isBlank()) View.VISIBLE else View.GONE
         checkForUpdate()

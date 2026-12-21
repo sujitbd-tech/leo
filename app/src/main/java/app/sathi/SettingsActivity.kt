@@ -32,6 +32,7 @@ class SettingsActivity : Activity() {
     private lateinit var micPill: TextView
     private lateinit var notifPill: TextView
     private lateinit var installPill: TextView
+    private lateinit var batteryPill: TextView
 
     private val providerCodes = arrayOf("gemini", "claude")
     private val langCodes = arrayOf("bn-BD", "en-US")
@@ -209,6 +210,7 @@ class SettingsActivity : Activity() {
         micPill = pill()
         notifPill = pill()
         installPill = pill()
+        batteryPill = pill()
         permRow(perms, "মাইক", micPill) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
         }
@@ -221,6 +223,15 @@ class SettingsActivity : Activity() {
             startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
             )
+        }
+        permRow(perms, "ব্যাকগ্রাউন্ডে চলতে দেওয়া (রিমাইন্ডারের জন্য জরুরি)", batteryPill) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                )
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
         }
         root.addView(perms, Ui.lp(14, this))
 
@@ -274,6 +285,10 @@ class SettingsActivity : Activity() {
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         )
         setPill(installPill, packageManager.canRequestPackageInstalls())
+        setPill(
+            batteryPill,
+            (getSystemService(POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName)
+        )
     }
 
     override fun onPause() {
