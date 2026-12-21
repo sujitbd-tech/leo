@@ -5,8 +5,10 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.widget.ArrayAdapter
@@ -32,6 +34,11 @@ class MainActivity : Activity() {
     private lateinit var providerSpinner: Spinner
     private lateinit var langSpinner: Spinner
     private val providerCodes = arrayOf("gemini", "claude")
+    private lateinit var updateText: TextView
+    private lateinit var updateBtn: Button
+    private var updating = false
+    private var checking = false
+    private var autoTried = ""
     private lateinit var remindersView: TextView
     private val langCodes = arrayOf("bn-BD", "en-US")
 
@@ -56,6 +63,15 @@ class MainActivity : Activity() {
 
         root.addView(text("Leo", 30f, true, "#1B8A5A"))
         root.addView(text("তোমার ব্যক্তিগত ভয়েস অ্যাসিস্ট্যান্ট", 15f, false, "#666666"))
+
+        // ----- update banner (hidden until a new version is found) -----
+        updateText = text("", 15f, true, "#B26A00")
+        updateText.visibility = View.GONE
+        root.addView(updateText)
+        updateBtn = Button(this)
+        updateBtn.text = "আপডেট করো"
+        updateBtn.visibility = View.GONE
+        root.addView(updateBtn)
 
         // ----- settings -----
         root.addView(text("১. Leo-র মস্তিষ্ক", 17f, true))
@@ -157,8 +173,72 @@ class MainActivity : Activity() {
         setContentView(sv)
     }
 
+    // ---------- auto update ----------
+
+    private fun checkForUpdate() {
+        if (checking || updating) return
+        checking = true
+        Thread {
+            val info = try {
+                Updater.check(this)
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                checking = false
+                if (info != null && !isDestroyed) offerUpdate(info)
+            }
+        }.start()
+    }
+
+    private fun offerUpdate(info: Updater.Info) {
+        updateText.text = "🔄 নতুন ভার্সন ${info.tag} পাওয়া গেছে"
+        updateText.visibility = View.VISIBLE
+        updateBtn.visibility = View.VISIBLE
+        updateBtn.setOnClickListener { startUpdate(info) }
+        // start by itself once per app launch; if the user cancels, only the button restarts it
+        if (autoTried != info.tag) {
+            autoTried = info.tag
+            startUpdate(info)
+        }
+    }
+
+    private fun startUpdate(info: Updater.Info) {
+        if (updating) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            updateText.text = "আপডেটের জন্য একবার অনুমতি লাগবে: যে পেজ খুলছে সেখানে Leo-র জন্য \"এই উৎস থেকে অনুমতি দিন\" চালু করে ফিরে এসো।"
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            )
+            return
+        }
+        updating = true
+        updateBtn.isEnabled = false
+        updateText.text = "⬇️ ${info.tag} নামছে…"
+        Thread {
+            var error: String? = null
+            try {
+                Updater.downloadAndInstall(this, info) { p ->
+                    runOnUiThread { updateText.text = "⬇️ ${info.tag} নামছে… $p%" }
+                }
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+            }
+            runOnUiThread {
+                updating = false
+                updateBtn.isEnabled = true
+                updateText.text = if (error == null) {
+                    "✅ নামানো শেষ। ইনস্টল নিশ্চিত করো (প্রয়োজন হলে)।"
+                } else {
+                    "আপডেট হয়নি: $error। আবার চাপো।"
+                }
+            }
+        }.start()
+    }
+
     override fun onResume() {
         super.onResume()
+        checkForUpdate()
         val list = ReminderStore.all(this)
         val fmt = DateTimeFormatter.ofPattern("dd/MM  HH:mm")
         remindersView.text = if (list.isEmpty()) "কোনো রিমাইন্ডার নেই।" else list.joinToString("\n") {

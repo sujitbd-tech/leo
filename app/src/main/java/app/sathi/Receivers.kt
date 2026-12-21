@@ -3,6 +3,9 @@ package app.sathi
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.Build
+import android.widget.Toast
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -10,6 +13,34 @@ class ReminderReceiver : BroadcastReceiver() {
         val title = intent.getStringExtra("title") ?: "রিমাইন্ডার"
         Notif.show(context, id, title)
         ReminderStore.remove(context, id)
+    }
+}
+
+/** Android reports back here while installing an update. */
+class InstallResultReceiver : BroadcastReceiver() {
+    @Suppress("DEPRECATION")
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                // Android needs one tap from the user to confirm
+                val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33) {
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                }
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(confirm)
+                }
+            }
+            PackageInstaller.STATUS_SUCCESS -> {}
+            PackageInstaller.STATUS_FAILURE_ABORTED ->
+                Toast.makeText(context, "আপডেট বাতিল করা হয়েছে", Toast.LENGTH_LONG).show()
+            else -> {
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "অজানা সমস্যা"
+                Toast.makeText(context, "আপডেট হয়নি: $msg", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 }
 
