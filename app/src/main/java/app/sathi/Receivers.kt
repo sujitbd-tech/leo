@@ -12,7 +12,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val id = intent.getIntExtra("id", 0)
         val title = intent.getStringExtra("title") ?: "রিমাইন্ডার"
         Notif.show(context, id, title)
-        ReminderStore.remove(context, id)
+        ReminderStore.fired(context, id)
     }
 }
 

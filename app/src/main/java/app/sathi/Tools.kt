@@ -31,14 +31,20 @@ object Tools {
                     .put("required", JSONArray(required))
             )
 
-    fun definitions(): JSONArray = JSONArray()
+    fun definitions(): JSONArray = base().also { a ->
+        val extra = MoreTools.definitions()
+        for (i in 0 until extra.length()) a.put(extra.get(i))
+    }
+
+    private fun base(): JSONArray = JSONArray()
         .put(
             tool(
                 "create_reminder",
                 "Set a reminder that fires a notification with alarm sound at a specific local date and time.",
                 JSONObject()
                     .put("title", str("What to remind about, short, in the user's language."))
-                    .put("datetime", str("Local date-time in the format yyyy-MM-ddTHH:mm (24-hour), e.g. 2026-12-21T08:00.")),
+                    .put("datetime", str("Local date-time in the format yyyy-MM-ddTHH:mm (24-hour), e.g. 2026-12-21T08:00. For a repeating reminder give the first occurrence."))
+                    .put("repeat", str("Optional: \"daily\" or \"weekly\" for a repeating reminder; omit for one-time.")),
                 listOf("title", "datetime")
             )
         )
@@ -133,7 +139,7 @@ object Tools {
                 "set_timer" -> setTimer(ctx, input)
                 "open_app" -> openApp(ctx, input.getString("name"))
                 "dial_number" -> dial(ctx, input.getString("number"))
-                else -> "ERROR: unknown tool $name"
+                else -> MoreTools.execute(ctx, name, input) ?: "ERROR: unknown tool $name"
             }
         } catch (e: Exception) {
             "ERROR: ${e.message ?: e.javaClass.simpleName}"
@@ -145,8 +151,9 @@ object Tools {
         val dt = LocalDateTime.parse(input.getString("datetime"))
         val millis = dt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         if (millis <= System.currentTimeMillis()) return "ERROR: that time is in the past"
-        val r = ReminderStore.add(ctx, title, millis)
-        return "OK: reminder #${r.id} set for ${dt.format(fmt)}"
+        val rep = input.optString("repeat", "").let { if (it == "daily" || it == "weekly") it else "" }
+        val r = ReminderStore.add(ctx, title, millis, rep)
+        return "OK: reminder #${r.id} set for ${dt.format(fmt)}" + (if (rep.isEmpty()) "" else " (repeats $rep)")
     }
 
     private fun listReminders(ctx: Context): String {
@@ -154,7 +161,7 @@ object Tools {
         if (list.isEmpty()) return "No upcoming reminders."
         return list.joinToString("\n") {
             val t = LocalDateTime.ofInstant(Instant.ofEpochMilli(it.timeMillis), ZoneId.systemDefault())
-            "id=${it.id} | ${t.format(fmt)} | ${it.title}"
+            "id=${it.id} | ${t.format(fmt)} | ${it.title}" + (if (it.repeat.isEmpty()) "" else " | repeats ${it.repeat}")
         }
     }
 

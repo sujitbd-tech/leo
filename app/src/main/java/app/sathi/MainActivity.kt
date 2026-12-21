@@ -31,6 +31,8 @@ class MainActivity : Activity() {
     private lateinit var remindersBox: LinearLayout
     private lateinit var notesTitle: TextView
     private lateinit var notesBox: LinearLayout
+    private lateinit var shopTitle: TextView
+    private lateinit var shopBox: LinearLayout
     private var updating = false
     private var checking = false
     private var autoTried = ""
@@ -119,6 +121,12 @@ class MainActivity : Activity() {
         notesBox = LinearLayout(this)
         notesBox.orientation = LinearLayout.VERTICAL
         root.addView(notesBox, Ui.lp(8, this))
+
+        shopTitle = Ui.tv(this, "কেনাকাটা", 17f, p.text, true)
+        root.addView(shopTitle, Ui.lp(26, this))
+        shopBox = LinearLayout(this)
+        shopBox.orientation = LinearLayout.VERTICAL
+        root.addView(shopBox, Ui.lp(8, this))
 
         val sv = ScrollView(this)
         sv.background = Ui.screenBg(p)
@@ -260,6 +268,27 @@ class MainActivity : Activity() {
                 true
             }
             notesBox.addView(t, Ui.lp(8, this))
+        }
+
+        shopBox.removeAllViews()
+        val shop = ShoppingStore.all(this)
+        shopTitle.visibility = if (shop.isEmpty()) View.GONE else View.VISIBLE
+        for (si in shop) {
+            val t = Ui.tv(this, (if (si.done) "✓  " else "○  ") + si.name, 15f, if (si.done) p.muted else p.text)
+            if (si.done) t.paintFlags = t.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+            t.setPadding(dp(14), dp(12), dp(14), dp(12))
+            t.background = Ui.rounded(this, p.surface, 18f, p.border)
+            val id = si.id
+            t.setOnClickListener {
+                ShoppingStore.toggle(this, id)
+                onResume()
+            }
+            t.setOnLongClickListener {
+                ShoppingStore.remove(this, id)
+                onResume()
+                true
+            }
+            shopBox.addView(t, Ui.lp(8, this))
         }
     }
 }

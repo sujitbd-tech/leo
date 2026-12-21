@@ -74,6 +74,11 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != 1) {
+            // contacts / calendar permission asked by a tool: wait for the user to repeat the request
+            setStatus(if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) "অনুমতি পেয়েছি। আবার বলো।" else "অনুমতি ছাড়া এটা পারব না।")
+            return
+        }
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             startListening()
         } else {
@@ -218,7 +223,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.lang(this))
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
         youView.text = ""
         replyView.text = ""
         setStatus("শুনছি…")
@@ -271,7 +276,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
                 setStatus("কিছু শুনতে পাইনি। 🎤 চেপে আবার বলো।")
                 return
             }
-            handle(text)
+            handle(text, list.orEmpty().drop(1).map { it.trim() }.filter { it.isNotEmpty() && it != text }.distinct())
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
@@ -285,14 +290,17 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
 
     // ---------- Thinking & doing ----------
 
-    private fun handle(text: String) {
+    private fun handle(text: String, alts: List<String> = emptyList()) {
         gotResult = true
         busy = true
         youView.text = "\u201C$text\u201D"
         setStatus("ভাবছি…")
         executor.execute {
             val reply = try {
-                Brain.ask(this@AssistantActivity, history, text)
+                Brain.ask(
+                    this@AssistantActivity, history,
+                    if (alts.isEmpty()) text else text + "\n(স্পিচ রিকগনিশনের অন্য সম্ভাব্য পাঠ, ভুল শোনা হলে বুঝতে কাজে লাগাও: " + alts.joinToString(" | ") + ")"
+                )
             } catch (e: Exception) {
                 friendly(e)
             }
