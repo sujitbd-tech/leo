@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -36,6 +38,9 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var voiceMissing = false
     private var busy = false
+    private var gotResult = false
+    private var retries = 0
+    private val handler = Handler(Looper.getMainLooper())
 
     private val history = JSONArray()
     private val executor = Executors.newSingleThreadExecutor()
@@ -54,6 +59,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startFlow() {
+        retries = 0
         if (Prefs.activeKey(this).isBlank()) {
             setStatus("আগে Leo অ্যাপ খুলে API key বসাও।")
             return
@@ -138,6 +144,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun startListening() {
         if (busy) return
+        gotResult = false
         tts?.stop()
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             setStatus("এই ফোনে speech recognition নেই। Google app আপডেট করো।")
@@ -168,6 +175,20 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         override fun onError(error: Int) {
+            // a late error after we already have an answer must not cover the answer
+            if (busy || gotResult) return
+            // "service disconnected" (11), client (5), busy (8): just try again quietly
+            val retryable = error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                error == SpeechRecognizer.ERROR_CLIENT ||
+                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+            if (retryable && retries < 2) {
+                retries++
+                setStatus("আবার শুনছি…")
+                handler.postDelayed({
+                    if (!isDestroyed && !busy && !gotResult) startListening()
+                }, 600)
+                return
+            }
             val msg = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH,
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "কিছু শুনতে পাইনি। 🎤 চেপে আবার বলো।"
@@ -201,6 +222,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
     // ---------- Thinking & doing ----------
 
     private fun handle(text: String) {
+        gotResult = true
         busy = true
         youView.text = "তুমি: $text"
         setStatus("ভাবছি…")
@@ -255,6 +277,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
