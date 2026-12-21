@@ -3,44 +3,36 @@ package app.sathi
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.text.InputType
+import android.view.Gravity
 import android.view.View
-import android.widget.ArrayAdapter
+import android.view.ViewGroup
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
-import android.widget.Toast
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** Settings screen: put your API key here, give permissions, test. */
+/** Home screen: big mic button, upcoming reminders, update banner. Keys and options live in Settings. */
 class MainActivity : Activity() {
 
-    private lateinit var geminiKeyEdit: EditText
-    private lateinit var geminiModelEdit: EditText
-    private lateinit var keyEdit: EditText
-    private lateinit var modelEdit: EditText
-    private lateinit var providerSpinner: Spinner
-    private lateinit var langSpinner: Spinner
-    private val providerCodes = arrayOf("gemini", "claude")
     private lateinit var updateText: TextView
     private lateinit var updateBtn: Button
+    private lateinit var keyNotice: TextView
+    private lateinit var remindersView: TextView
     private var updating = false
     private var checking = false
     private var autoTried = ""
-    private lateinit var remindersView: TextView
-    private val langCodes = arrayOf("bn-BD", "en-US")
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -61,10 +53,21 @@ class MainActivity : Activity() {
             return t
         }
 
-        root.addView(text("Leo", 30f, true, "#1B8A5A"))
+        // top row: name + settings
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        val name = text("Leo", 30f, true, "#1B8A5A")
+        top.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val gear = Button(this)
+        gear.text = "⚙ সেটিংস"
+        gear.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        top.addView(gear)
+        root.addView(top)
+
         root.addView(text("তোমার ব্যক্তিগত ভয়েস অ্যাসিস্ট্যান্ট", 15f, false, "#666666"))
 
-        // ----- update banner (hidden until a new version is found) -----
+        // update banner (hidden until a new version is found)
         updateText = text("", 15f, true, "#B26A00")
         updateText.visibility = View.GONE
         root.addView(updateText)
@@ -73,97 +76,32 @@ class MainActivity : Activity() {
         updateBtn.visibility = View.GONE
         root.addView(updateBtn)
 
-        // ----- settings -----
-        root.addView(text("১. Leo-র মস্তিষ্ক", 17f, true))
-        providerSpinner = Spinner(this)
-        providerSpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item,
-            arrayOf("Gemini (ফ্রি)", "Claude (টাকা লাগে)")
-        )
-        providerSpinner.setSelection(providerCodes.indexOf(Prefs.provider(this)).coerceAtLeast(0))
-        root.addView(providerSpinner)
+        // missing key notice
+        keyNotice = text("আগে ⚙ সেটিংসে গিয়ে API key বসাও, তারপর Leo-কে ডাকতে পারবে।", 15f, true, "#B00020")
+        keyNotice.visibility = View.GONE
+        root.addView(keyNotice)
 
-        root.addView(text("Gemini API key (ফ্রি: aistudio.google.com)", 14f, false, "#666666"))
-        geminiKeyEdit = EditText(this)
-        geminiKeyEdit.hint = "AIza..."
-        geminiKeyEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        geminiKeyEdit.setSingleLine(true)
-        geminiKeyEdit.setText(Prefs.geminiKey(this))
-        root.addView(geminiKeyEdit)
+        root.addView(text("শুভ দিন! আজ কী করতে পারি?", 22f, true))
 
-        root.addView(text("Gemini মডেল (না বুঝলে যেমন আছে তেমনই রাখো)", 14f, false, "#666666"))
-        geminiModelEdit = EditText(this)
-        geminiModelEdit.setSingleLine(true)
-        geminiModelEdit.setText(Prefs.geminiModel(this))
-        root.addView(geminiModelEdit)
+        // big mic button
+        val mic = Button(this)
+        mic.text = "🎤"
+        mic.textSize = 52f
+        mic.setTextColor(Color.WHITE)
+        val circle = GradientDrawable()
+        circle.shape = GradientDrawable.OVAL
+        circle.setColor(Color.parseColor("#1B8A5A"))
+        mic.background = circle
+        mic.setOnClickListener { startActivity(Intent(this, AssistantActivity::class.java)) }
+        val micLp = LinearLayout.LayoutParams(dp(150), dp(150))
+        micLp.gravity = Gravity.CENTER_HORIZONTAL
+        micLp.topMargin = dp(24)
+        root.addView(mic, micLp)
 
-        root.addView(text("Claude API key (ঐচ্ছিক, টাকা লাগে)", 14f, false, "#666666"))
-        keyEdit = EditText(this)
-        keyEdit.hint = "sk-ant-..."
-        keyEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        keyEdit.setSingleLine(true)
-        keyEdit.setText(Prefs.apiKey(this))
-        root.addView(keyEdit)
+        val hint = text("ট্যাপ করে বলো", 15f, false, "#666666")
+        hint.gravity = Gravity.CENTER
+        root.addView(hint)
 
-        root.addView(text("Claude মডেল", 14f, false, "#666666"))
-        modelEdit = EditText(this)
-        modelEdit.setSingleLine(true)
-        modelEdit.setText(Prefs.model(this))
-        root.addView(modelEdit)
-
-        root.addView(text("তুমি কোন ভাষায় বলবে?", 14f, false, "#666666"))
-        langSpinner = Spinner(this)
-        langSpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item,
-            arrayOf("বাংলা", "English")
-        )
-        langSpinner.setSelection(langCodes.indexOf(Prefs.lang(this)).coerceAtLeast(0))
-        root.addView(langSpinner)
-
-        val save = Button(this)
-        save.text = "সেভ করো"
-        save.setOnClickListener {
-            Prefs.setProvider(this, providerCodes[providerSpinner.selectedItemPosition])
-            Prefs.setGeminiKey(this, geminiKeyEdit.text.toString())
-            Prefs.setGeminiModel(this, geminiModelEdit.text.toString())
-            Prefs.setApiKey(this, keyEdit.text.toString())
-            Prefs.setModel(this, modelEdit.text.toString())
-            Prefs.setLang(this, langCodes[langSpinner.selectedItemPosition])
-            Toast.makeText(this, "সেভ হয়েছে ✅", Toast.LENGTH_SHORT).show()
-        }
-        root.addView(save)
-
-        // ----- permissions -----
-        root.addView(text("২. অনুমতি", 17f, true))
-        val perm = Button(this)
-        perm.text = "মাইক ও নোটিফিকেশনের অনুমতি দাও"
-        perm.setOnClickListener {
-            val list = ArrayList<String>()
-            list.add(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= 33) list.add(Manifest.permission.POST_NOTIFICATIONS)
-            requestPermissions(list.toTypedArray(), 10)
-        }
-        root.addView(perm)
-
-        // ----- test -----
-        root.addView(text("৩. টেস্ট করো", 17f, true))
-        val test = Button(this)
-        test.text = "🎤  Leo কে ডাকো"
-        test.setOnClickListener { startActivity(Intent(this, AssistantActivity::class.java)) }
-        root.addView(test)
-
-        // ----- how to add shortcut -----
-        root.addView(text("৪. মাইক বাটন বসাও", 17f, true))
-        root.addView(
-            text(
-                "• নোটিফিকেশন প্যানেল নামিয়ে ✏️ (Edit) চাপো, তারপর \"Leo\" টাইল টেনে ওপরে আনো।\n" +
-                    "• হোম স্ক্রিনে ফাঁকা জায়গায় লং-প্রেস করো > Widgets > Leo।\n" +
-                    "• অ্যাপ আইকন লং-প্রেস করলেও \"Leo কে বলো\" শর্টকাট পাবে।",
-                15f, false, "#444444"
-            )
-        )
-
-        // ----- reminders -----
         root.addView(text("আসন্ন রিমাইন্ডার", 17f, true))
         remindersView = text("", 15f, false, "#444444")
         root.addView(remindersView)
@@ -171,6 +109,12 @@ class MainActivity : Activity() {
         val sv = ScrollView(this)
         sv.addView(root)
         setContentView(sv)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 11)
+        }
     }
 
     // ---------- auto update ----------
@@ -238,6 +182,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        keyNotice.visibility = if (Prefs.activeKey(this).isBlank()) View.VISIBLE else View.GONE
         checkForUpdate()
         val list = ReminderStore.all(this)
         val fmt = DateTimeFormatter.ofPattern("dd/MM  HH:mm")
@@ -245,6 +190,5 @@ class MainActivity : Activity() {
             val t = LocalDateTime.ofInstant(Instant.ofEpochMilli(it.timeMillis), ZoneId.systemDefault())
             "• ${t.format(fmt)}  —  ${it.title}"
         }
-        remindersView.visibility = View.VISIBLE
     }
 }

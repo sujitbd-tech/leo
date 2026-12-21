@@ -3,13 +3,13 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="8dp">
+    android:padding="4dp">
 
     <ImageView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@drawable/widget_bg"
         android:contentDescription="@string/app_name"
-        android:padding="22dp"
+        android:padding="16dp"
         android:src="@drawable/ic_mic" />
 </FrameLayout>
