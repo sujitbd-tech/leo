@@ -63,6 +63,10 @@ object ExtraTools {
         .put(tool("driving_mode", "When on, Leo reads incoming chat/SMS notifications aloud.",
             JSONObject().put("on", bool("true or false.")), listOf("on")))
         .put(tool("read_notifications", "Read out the notifications currently on the phone.", JSONObject(), listOf()))
+        .also { a ->
+            val x = ExtraTools2.definitions()
+            for (k in 0 until x.length()) a.put(x.get(k))
+        }
         .put(tool("set_find_phone_pin", "Set a PIN so that an SMS 'LEO FIND <pin>' sent to this phone makes it ring loudly for a minute.",
             JSONObject().put("pin", str("Digits only, 4-8 long.")), listOf("pin")))
 
@@ -100,7 +104,7 @@ object ExtraTools {
         "driving_mode" -> driving(ctx, i.getBoolean("on"))
         "read_notifications" -> readNotifications(ctx)
         "set_find_phone_pin" -> findPin(ctx, i.getString("pin"))
-        else -> null
+        else -> ExtraTools2.execute(ctx, name, i)
     }
 
     private fun nextTime(hhmm: String): Long {

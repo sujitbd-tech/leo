@@ -11,7 +11,7 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra("id", 0)
         val title = intent.getStringExtra("title") ?: "রিমাইন্ডার"
-        Notif.show(context, id, title)
+        Notif.show(context, id, title, true)
         ReminderStore.fired(context, id)
     }
 }
@@ -49,6 +49,19 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             ReminderStore.rescheduleAll(context)
             Morning.schedule(context)
+        }
+    }
+}
+
+/** Buttons on the reminder notification: "10 minutes later" and "done". */
+class ReminderActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getIntExtra("id", 0)
+        val title = intent.getStringExtra("title") ?: ""
+        context.getSystemService(android.app.NotificationManager::class.java).cancel(id)
+        when (intent.getStringExtra("act")) {
+            "snooze" -> ReminderStore.add(context, title, System.currentTimeMillis() + 10 * 60_000L)
+            "done" -> HabitStore.markDoneByRid(context, id)
         }
     }
 }

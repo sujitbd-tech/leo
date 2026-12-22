@@ -60,11 +60,15 @@ object ReminderStore {
             remove(c, id)
             return
         }
-        val step = if (r.repeat == "weekly") 7L else 1L
         var next = r.timeMillis
         val zone = java.time.ZoneId.systemDefault()
         while (next <= System.currentTimeMillis()) {
-            next = java.time.Instant.ofEpochMilli(next).atZone(zone).plusDays(step).toInstant().toEpochMilli()
+            val z = java.time.Instant.ofEpochMilli(next).atZone(zone)
+            next = when (r.repeat) {
+                "weekly" -> z.plusDays(7)
+                "monthly" -> z.plusMonths(1)
+                else -> z.plusDays(1)
+            }.toInstant().toEpochMilli()
         }
         val updated = r.copy(timeMillis = next)
         save(c, all(c).map { if (it.id == id) updated else it })
@@ -99,7 +103,7 @@ object ReminderStore {
         val now = System.currentTimeMillis()
         for (r in all(c)) {
             if (r.timeMillis <= now) {
-                Notif.show(c, r.id, r.title)
+                Notif.show(c, r.id, r.title, true)
                 fired(c, r.id)
             }
         }
@@ -112,7 +116,7 @@ object ReminderStore {
             if (r.timeMillis > now) {
                 schedule(c, r)
             } else {
-                Notif.show(c, r.id, r.title)
+                Notif.show(c, r.id, r.title, true)
                 fired(c, r.id)
             }
         }

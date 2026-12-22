@@ -93,6 +93,10 @@ object Extra {
     fun setDriving(c: Context, v: Boolean) = sp(c).edit().putBoolean("driving", v).apply()
     fun pin(c: Context): String = sp(c).getString("pin", "") ?: ""
     fun setPin(c: Context, v: String) = sp(c).edit().putString("pin", v.trim()).apply()
+    fun announce(c: Context): Boolean = sp(c).getBoolean("announce", false)
+    fun setAnnounce(c: Context, v: Boolean) = sp(c).edit().putBoolean("announce", v).apply()
+    fun autoReply(c: Context): String = sp(c).getString("autoreply", "") ?: ""
+    fun setAutoReply(c: Context, v: String) = sp(c).edit().putString("autoreply", v.trim()).apply()
     fun budget(c: Context): Double = sp(c).getFloat("budget", 0f).toDouble()
     fun setBudget(c: Context, v: Double) = sp(c).edit().putFloat("budget", v.toFloat()).apply()
 
@@ -147,6 +151,11 @@ object HabitStore {
         val h = list.firstOrNull { it.name.lowercase().contains(q) || q.contains(it.name.lowercase()) } ?: return null
         save(c, list.map { if (it.id == h.id) it.copy(doneDate = today()) else it })
         return h.name
+    }
+
+    /** a habit reminder's "done" button: tick the habit that owns that reminder */
+    fun markDoneByRid(c: Context, rid: Int) {
+        save(c, all(c).map { if (it.rid == rid && rid != 0) it.copy(doneDate = today()) else it })
     }
 
     fun toggle(c: Context, id: Int) {
@@ -243,7 +252,7 @@ object ChatStore {
 
 /** Save everything to one file and bring it back (API keys are never included). */
 object Backup {
-    private val files = listOf("notes", "debts", "expenses", "shopping", "habits")
+    private val files = listOf("notes", "debts", "expenses", "shopping", "habits", "bills", "diary")
 
     fun export(c: Context): String {
         val root = JSONObject().put("app", "leo").put("version", 1)
@@ -276,5 +285,95 @@ object Backup {
         }
         Extra.setBudget(c, root.optDouble("budget", 0.0))
         return true
+    }
+}
+
+/** Monthly bills and subscriptions, each with a monthly reminder. */
+object BillStore {
+    data class Bill(val id: Int, val name: String, val amount: Double, val day: Int, val rid: Int)
+
+    private fun sp(c: Context) = c.getSharedPreferences("bills", Context.MODE_PRIVATE)
+
+    fun all(c: Context): List<Bill> {
+        val arr = JSONArray(sp(c).getString("list", "[]") ?: "[]")
+        val out = ArrayList<Bill>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            out.add(Bill(o.getInt("id"), o.getString("name"), o.getDouble("amount"), o.getInt("day"), o.optInt("rid", 0)))
+        }
+        return out.sortedBy { it.day }
+    }
+
+    private fun save(c: Context, list: List<Bill>) {
+        val arr = JSONArray()
+        for (b in list) arr.put(JSONObject().put("id", b.id).put("name", b.name).put("amount", b.amount).put("day", b.day).put("rid", b.rid))
+        sp(c).edit().putString("list", arr.toString()).apply()
+    }
+
+    fun add(c: Context, name: String, amount: Double, day: Int): Bill {
+        val d = day.coerceIn(1, 31)
+        val now = java.time.LocalDateTime.now()
+        var date = java.time.LocalDate.now().withDayOfMonth(1)
+        var target = date.withDayOfMonth(minOf(d, date.lengthOfMonth())).atTime(9, 0)
+        if (!target.isAfter(now)) {
+            date = date.plusMonths(1)
+            target = date.withDayOfMonth(minOf(d, date.lengthOfMonth())).atTime(9, 0)
+        }
+        val millis = target.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val label = "বিল: " + name.trim() + (if (amount > 0) " " + (if (amount % 1.0 == 0.0) amount.toLong().toString() else amount.toString()) + " টাকা" else "")
+        val rid = ReminderStore.add(c, label, millis, "monthly").id
+        val id = sp(c).getInt("next", 1)
+        sp(c).edit().putInt("next", id + 1).apply()
+        val b = Bill(id, name.trim(), amount, d, rid)
+        save(c, all(c) + b)
+        return b
+    }
+
+    fun remove(c: Context, id: Int) {
+        val b = all(c).firstOrNull { it.id == id } ?: return
+        if (b.rid != 0) ReminderStore.remove(c, b.rid)
+        save(c, all(c).filter { it.id != id })
+    }
+
+    fun removeByName(c: Context, part: String): String? {
+        val q = part.trim().lowercase()
+        val b = all(c).firstOrNull { it.name.lowercase().contains(q) || q.contains(it.name.lowercase()) } ?: return null
+        remove(c, b.id)
+        return b.name
+    }
+}
+
+/** Voice diary: one entry per day, text is appended as you speak. */
+object DiaryStore {
+    data class Entry(val date: String, val text: String)
+
+    private fun sp(c: Context) = c.getSharedPreferences("diary", Context.MODE_PRIVATE)
+
+    fun all(c: Context): List<Entry> {
+        val arr = JSONArray(sp(c).getString("list", "[]") ?: "[]")
+        val out = ArrayList<Entry>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            out.add(Entry(o.getString("date"), o.getString("text")))
+        }
+        return out.sortedByDescending { it.date }
+    }
+
+    private fun save(c: Context, list: List<Entry>) {
+        val arr = JSONArray()
+        for (e in list) arr.put(JSONObject().put("date", e.date).put("text", e.text))
+        sp(c).edit().putString("list", arr.toString()).apply()
+    }
+
+    fun addToday(c: Context, text: String) {
+        val today = java.time.LocalDate.now().toString()
+        val list = all(c)
+        val cur = list.firstOrNull { it.date == today }
+        val merged = if (cur == null) text.trim() else cur.text + "\n" + text.trim()
+        save(c, list.filter { it.date != today } + Entry(today, merged))
+    }
+
+    fun remove(c: Context, date: String) {
+        save(c, all(c).filter { it.date != date })
     }
 }

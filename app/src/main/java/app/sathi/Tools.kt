@@ -44,7 +44,7 @@ object Tools {
                 JSONObject()
                     .put("title", str("What to remind about, short, in the user's language."))
                     .put("datetime", str("Local date-time in the format yyyy-MM-ddTHH:mm (24-hour), e.g. 2026-12-21T08:00. For a repeating reminder give the first occurrence."))
-                    .put("repeat", str("Optional: \"daily\" or \"weekly\" for a repeating reminder; omit for one-time.")),
+                    .put("repeat", str("Optional: \"daily\", \"weekly\" or \"monthly\" for a repeating reminder; omit for one-time.")),
                 listOf("title", "datetime")
             )
         )
@@ -151,7 +151,7 @@ object Tools {
         val dt = LocalDateTime.parse(input.getString("datetime"))
         val millis = dt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         if (millis <= System.currentTimeMillis()) return "ERROR: that time is in the past"
-        val rep = input.optString("repeat", "").let { if (it == "daily" || it == "weekly") it else "" }
+        val rep = input.optString("repeat", "").let { if (it == "daily" || it == "weekly" || it == "monthly") it else "" }
         val r = ReminderStore.add(ctx, title, millis, rep)
         return "OK: reminder #${r.id} set for ${dt.format(fmt)}" + (if (rep.isEmpty()) "" else " (repeats $rep)")
     }

@@ -71,7 +71,7 @@ class KhataActivity : Activity() {
         root.addView(bar)
 
         root.addView(
-            Ui.segmented(this, p, listOf("নোট", "দেনা-পাওনা", "খরচ"), 0) { i ->
+            Ui.segmented(this, p, listOf("নোট", "দেনা", "খরচ", "বিল", "ডায়েরি"), 0, 13f) { i ->
                 tab = i
                 render()
             },
@@ -115,7 +115,9 @@ class KhataActivity : Activity() {
         when (tab) {
             0 -> notes()
             1 -> debts()
-            else -> expenses()
+            2 -> expenses()
+            3 -> bills()
+            else -> diary()
         }
     }
 
@@ -132,6 +134,9 @@ class KhataActivity : Activity() {
                 render()
             }
         }, Ui.lp(10, this))
+        add.addView(action("📷 ছবি থেকে লেখা তুলে নোট করো", p.accent) {
+            startActivity(Intent(this, AssistantActivity::class.java).putExtra("camera", true).putExtra("ocr", true))
+        }, Ui.lp(6, this))
         content.addView(add, Ui.lp(10, this))
 
         val list = NoteStore.all(this)
@@ -354,6 +359,89 @@ class KhataActivity : Activity() {
                 render()
             })
             content.addView(row, Ui.lp(8, this))
+        }
+    }
+
+    // ---------------- bills ----------------
+
+    private fun bills() {
+        val add = Ui.card(this, p)
+        val name = field("বিলের নাম (বিদ্যুৎ, ইন্টারনেট, নেটফ্লিক্স…)")
+        val amt = field("কত টাকা (জানা না থাকলে ফাঁকা)", true)
+        val day = field("মাসের কত তারিখে (১-৩১)", true)
+        add.addView(name)
+        add.addView(amt, Ui.lp(8, this))
+        add.addView(day, Ui.lp(8, this))
+        add.addView(Ui.primaryButton(this, p, "বিল যোগ করো") {
+            val d = day.text.toString().toDoubleOrNull()?.toInt()
+            val n = name.text.toString().trim()
+            if (n.isNotEmpty() && d != null && d in 1..31) {
+                BillStore.add(this, n, amt.text.toString().toDoubleOrNull() ?: 0.0, d)
+                render()
+            } else {
+                Toast.makeText(this, "নাম আর তারিখ (১-৩১) দাও", Toast.LENGTH_SHORT).show()
+            }
+        }, Ui.lp(10, this))
+        content.addView(add, Ui.lp(10, this))
+        content.addView(
+            Ui.tv(this, "প্রতি মাসে ওই তারিখে সকাল ৯টায় মনে করানো হবে।", 13f, p.muted),
+            Ui.lp(8, this)
+        )
+
+        val list = BillStore.all(this)
+        if (list.isEmpty()) content.addView(Ui.tv(this, "কোনো বিল নেই।", 15f, p.muted), Ui.lp(14, this))
+        for (b in list) {
+            val card = Ui.card(this, p)
+            card.addView(Ui.tv(this, b.name + (if (b.amount > 0) " — " + money(b.amount) else ""), 16f, p.text, true))
+            card.addView(Ui.tv(this, "প্রতি মাসের " + Ui.bn(b.day.toString()) + " তারিখ", 13f, p.muted))
+            val acts = LinearLayout(this)
+            acts.gravity = Gravity.END
+            acts.addView(action("মুছো", p.errFg) {
+                BillStore.remove(this, b.id)
+                render()
+            })
+            card.addView(acts, Ui.lp(4, this))
+            content.addView(card, Ui.lp(10, this))
+        }
+    }
+
+    // ---------------- diary ----------------
+
+    private fun diary() {
+        val top = Ui.card(this, p)
+        top.addView(Ui.primaryButton(this, p, "🎙 বলে লেখো") {
+            startActivity(Intent(this, AssistantActivity::class.java).putExtra("diary", true))
+        })
+        top.addView(
+            Ui.tv(this, "বলতে থাকো, Leo আজকের তারিখে লিখে রাখবে। শেষে ⏹ চাপলে সেভ।", 13f, p.muted),
+            Ui.lp(8, this)
+        )
+        val f = field("অথবা এখানে লেখো…")
+        top.addView(f, Ui.lp(10, this))
+        top.addView(action("আজকের ডায়েরিতে যোগ করো", p.accent) {
+            val t = f.text.toString().trim()
+            if (t.isNotEmpty()) {
+                DiaryStore.addToday(this, t)
+                render()
+            }
+        }, Ui.lp(4, this))
+        content.addView(top, Ui.lp(10, this))
+
+        val list = DiaryStore.all(this)
+        if (list.isEmpty()) content.addView(Ui.tv(this, "ডায়েরি ফাঁকা।", 15f, p.muted), Ui.lp(14, this))
+        for (e in list) {
+            val card = Ui.card(this, p)
+            val d = LocalDate.parse(e.date)
+            card.addView(Ui.tv(this, Ui.bn(String.format("%02d/%02d/%d", d.dayOfMonth, d.monthValue, d.year)), 13f, p.accent, true))
+            card.addView(Ui.tv(this, e.text, 15f, p.text), Ui.lp(4, this))
+            val acts = LinearLayout(this)
+            acts.gravity = Gravity.END
+            acts.addView(action("মুছো", p.errFg) {
+                DiaryStore.remove(this, e.date)
+                render()
+            })
+            card.addView(acts, Ui.lp(4, this))
+            content.addView(card, Ui.lp(10, this))
         }
     }
 

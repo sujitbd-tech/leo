@@ -151,7 +151,7 @@ object Ui {
     }
 
     fun segmented(
-        c: Context, p: Pal, options: List<String>, selected: Int, onChange: (Int) -> Unit
+        c: Context, p: Pal, options: List<String>, selected: Int, textSp: Float = 15f, onChange: (Int) -> Unit
     ): LinearLayout {
         val box = LinearLayout(c)
         box.orientation = LinearLayout.HORIZONTAL
@@ -174,7 +174,7 @@ object Ui {
         for ((i, o) in options.withIndex()) {
             val t = TextView(c)
             t.text = o
-            t.textSize = 15f
+            t.textSize = textSp
             t.gravity = Gravity.CENTER
             t.setPadding(0, dp(c, 10), 0, dp(c, 10))
             t.isClickable = true

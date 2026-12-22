@@ -82,7 +82,7 @@ object MoreTools {
                 .put("category", str("Optional category, e.g. food, transport, bills, shopping, other.")),
             listOf("amount", "note")))
         .put(tool("expense_summary", "Total spending for a period.",
-            JSONObject().put("period", str("today, week or month.")), listOf("period")))
+            JSONObject().put("period", str("today, week, month or last_month.")), listOf("period")))
         .also { a ->
             val extra = ExtraTools.definitions()
             for (k in 0 until extra.length()) a.put(extra.get(k))
@@ -313,9 +313,11 @@ object MoreTools {
         val from = when (period) {
             "week" -> today.minusDays(6)
             "month" -> today.withDayOfMonth(1)
+            "last_month" -> today.withDayOfMonth(1).minusMonths(1)
             else -> today
         }.atStartOfDay(zone).toInstant().toEpochMilli()
-        val list = ExpenseStore.all(ctx).filter { it.time >= from }
+        val to = if (period == "last_month") today.withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli() else Long.MAX_VALUE
+        val list = ExpenseStore.all(ctx).filter { it.time >= from && it.time < to }
         if (list.isEmpty()) return "No expenses in this period."
         val total = list.sumOf { it.amount }
         val lines = list.takeLast(6).joinToString("; ") { "${it.amount} (${it.note})" }
@@ -340,6 +342,10 @@ object MoreTools {
             sb.append(if (e.isEmpty()) "none" else e.replace("\n", "; "))
         } else {
             sb.append("(no calendar permission)")
+        }
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            val bd = ExtraTools2.birthdays(ctx, 2)
+            if (bd.isNotEmpty()) sb.append("\nBirthdays soon: ").append(bd.replace("\n", "; "))
         }
         val shop = ShoppingStore.all(ctx).filter { !it.done }
         sb.append("\nShopping list: ").append(if (shop.isEmpty()) "empty" else shop.joinToString(", ") { it.name })

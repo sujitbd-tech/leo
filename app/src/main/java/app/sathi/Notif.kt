@@ -29,7 +29,7 @@ object Notif {
         }
     }
 
-    fun show(c: Context, id: Int, title: String) {
+    fun show(c: Context, id: Int, title: String, actions: Boolean = false) {
         ensureChannel(c)
         if (Build.VERSION.SDK_INT >= 33 &&
             c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -37,14 +37,25 @@ object Notif {
         val open = PendingIntent.getActivity(
             c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        val n = Notification.Builder(c, CHANNEL)
+        val b = Notification.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_mic)
             .setContentTitle("রিমাইন্ডার")
             .setContentText(title)
             .setStyle(Notification.BigTextStyle().bigText(title))
             .setAutoCancel(true)
             .setContentIntent(open)
-            .build()
+        if (actions) {
+            fun act(code: Int, what: String) = PendingIntent.getBroadcast(
+                c, id * 10 + code,
+                Intent(c, ReminderActionReceiver::class.java).putExtra("id", id).putExtra("title", title).putExtra("act", what),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            @Suppress("DEPRECATION")
+            b.addAction(R.drawable.ic_bell, "১০ মিনিট পরে", act(1, "snooze"))
+            @Suppress("DEPRECATION")
+            b.addAction(R.drawable.ic_mic, "হয়ে গেছে", act(2, "done"))
+        }
+        val n = b.build()
         c.getSystemService(NotificationManager::class.java).notify(id, n)
     }
 

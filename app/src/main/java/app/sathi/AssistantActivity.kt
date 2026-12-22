@@ -40,6 +40,9 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var voiceMissing = false
+    private var diaryMode = false
+    private var stopDiary = false
+    private var ocrMode = false
     private var busy = false
     private var gotResult = false
     private var retries = 0
@@ -53,26 +56,47 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
         buildUi()
         tts = TextToSpeech(this, this)
         Brain.seed(this, history, ChatStore.recent(this, 12))
-        pendingSpeak = intent.getStringExtra("speak")
-        if (intent.getBooleanExtra("camera", false)) {
-            setStatus("Leo")
-            takePhoto()
-        } else if (pendingSpeak == null) {
-            startFlow()
-        } else {
-            setStatus("Leo")
-        }
+        if (!handleExtras(intent)) startFlow()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val sp = intent.getStringExtra("speak")
+        if (!handleExtras(intent) && !busy) startFlow()
+    }
+
+    /** Special ways the screen can be opened: photo, diary, or a text to read aloud. */
+    private fun handleExtras(i: Intent): Boolean {
+        ocrMode = i.getBooleanExtra("ocr", false)
+        if (i.getBooleanExtra("camera", false)) {
+            setStatus("Leo")
+            takePhoto()
+            return true
+        }
+        if (i.getBooleanExtra("diary", false)) {
+            startDiary()
+            return true
+        }
+        val sp = i.getStringExtra("speak")
         if (sp != null) {
             pendingSpeak = sp
-            if (ttsReady) playPending()
-        } else if (!busy) {
-            startFlow()
+            if (ttsReady) playPending() else setStatus("Leo")
+            return true
+        }
+        return false
+    }
+
+    private fun startDiary() {
+        diaryMode = true
+        stopDiary = false
+        retries = 0
+        youView.text = ""
+        replyView.text = ""
+        setStatus("ডায়েরি: বলতে থাকো…")
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        } else {
+            startListening()
         }
     }
 
@@ -122,7 +146,15 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
         actionBtn.addView(actionIcon, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
         actionBtn.background = Ui.oval(p.accent)
         actionBtn.setOnClickListener {
-            if (listening) {
+            if (diaryMode) {
+                stopDiary = true
+                if (listening) {
+                    recognizer?.stopListening()
+                } else {
+                    diaryMode = false
+                    setStatus("ডায়েরি সেভ হয়েছে ✅")
+                }
+            } else if (listening) {
                 recognizer?.stopListening()
             } else if (!busy) {
                 startFlow()
@@ -256,6 +288,10 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.lang(this))
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        if (diaryMode) {
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
+        }
         youView.text = ""
         replyView.text = ""
         setStatus("শুনছি…")
@@ -277,6 +313,20 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
             // a late error after we already have an answer must not cover the answer
             if (busy || gotResult) return
             setListening(false)
+            if (diaryMode) {
+                if (stopDiary) {
+                    diaryMode = false
+                    setStatus("ডায়েরি সেভ হয়েছে ✅")
+                    return
+                }
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                    error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED || error == SpeechRecognizer.ERROR_CLIENT ||
+                    error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                ) {
+                    handler.postDelayed({ if (!isDestroyed && diaryMode && !stopDiary) startListening() }, 600)
+                    return
+                }
+            }
             // "service disconnected" (11), client (5), busy (8): just try again quietly
             val retryable = error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
                 error == SpeechRecognizer.ERROR_CLIENT ||
@@ -304,6 +354,20 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
             setListening(false)
             val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             val text = list?.firstOrNull()?.trim().orEmpty()
+            if (diaryMode) {
+                if (text.isNotEmpty()) {
+                    DiaryStore.addToday(this@AssistantActivity, text)
+                    youView.text = "\u201C$text\u201D"
+                }
+                if (stopDiary) {
+                    diaryMode = false
+                    setStatus("ডায়েরি সেভ হয়েছে ✅")
+                } else {
+                    setStatus("লেখা হলো। বলতে থাকো, শেষে ⏹ চাপো")
+                    handler.postDelayed({ if (!isDestroyed && diaryMode && !stopDiary) startListening() }, 400)
+                }
+                return
+            }
             if (text.isEmpty()) {
                 setStatus("কিছু শুনতে পাইনি। 🎤 চেপে আবার বলো।")
                 return
@@ -436,17 +500,28 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
                 ) ?: throw IOException("ছবি পড়া যায়নি")
                 val bos = java.io.ByteArrayOutputStream()
                 bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bos)
-                Brain.describeImage(this@AssistantActivity, bos.toByteArray(), "এই ছবিতে কী আছে? লেখা থাকলে পড়ে বলো।")
+                if (ocrMode) {
+                    val txt = Brain.describeImage(this@AssistantActivity, bos.toByteArray(), "ছবির সব লেখা তুলে দাও।", true)
+                    if (txt.contains("কোনো লেখা পাইনি")) {
+                        txt
+                    } else {
+                        NoteStore.add(this@AssistantActivity, txt)
+                        "নোটে সেভ করেছি:\n" + txt
+                    }
+                } else {
+                    Brain.describeImage(this@AssistantActivity, bos.toByteArray(), "এই ছবিতে কী আছে? লেখা থাকলে পড়ে বলো।")
+                }
             } catch (e: Exception) {
                 friendly(e)
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 busy = false
+                ocrMode = false
                 setStatus("Leo")
                 replyView.text = reply
                 ChatStore.add(this@AssistantActivity, "l", reply)
-                speak(reply)
+                speak(if (reply.length > 300) reply.take(300) else reply)
             }
         }
     }
