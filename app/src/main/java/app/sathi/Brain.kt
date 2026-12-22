@@ -21,6 +21,7 @@ object Brain {
     class ApiException(val code: Int, message: String) : Exception(message)
 
     private var lastProvider = ""
+    private var calledTool = false
 
     private fun systemPrompt(): String {
         val now = LocalDateTime.now()
@@ -46,6 +47,7 @@ object Brain {
             - "ইন্টারপ্রেটার মোড" বা "এরপর যা বলব ইংরেজিতে অনুবাদ করো" বললে পরের প্রতিটি কথা শুধু অনুবাদ করে দাও, অন্য কিছু যোগ না করে, যতক্ষণ না থামতে বলে। ইংরেজি শব্দ শেখাতে চাইলে একটা নতুন শব্দ, বাংলা অর্থ আর একটা বাক্য দাও, চাইলে কুইজ।
             - অনুবাদ চাইলে নিজেই অনুবাদ করে বলো (ইংরেজি অনুবাদ ইংরেজিতেই লেখো)। গল্প বা কুইজ চাইলে ছোট করে বলো, কুইজে একটা একটা করে প্রশ্ন করো। ইমেইল বা মেসেজ লিখে দিতে বললে ভদ্র ভাষায় সাজিয়ে draft_email বা send_sms দিয়ে খুলে দাও।
             - ফোন ও SMS-এ ব্যবহারকারীকেই শেষে কল বা সেন্ড বাটন চাপতে হবে, এটা জানিয়ে দাও। ক্যালেন্ডার ইভেন্টেও সেভ চাপতে হবে।
+            - খুব জরুরি: কোনো কাজ (রিমাইন্ডার, খরচ, নোট ইত্যাদি) করেছ বলার আগে অবশ্যই সেই tool সত্যিই ডাকবে। tool না ডেকে "করে দিয়েছি" বলা সম্পূর্ণ নিষেধ। আগের কথোপকথনে তুমি কীভাবে উত্তর দিয়েছিলে তা নকল করবে না, প্রতিবার নতুন করে ভেবে tool ডাকো।
             - সময় অস্পষ্ট হলে যুক্তিসঙ্গত ধরে নাও (সকাল = ৮টা, দুপুর = ১টা, বিকেল = ৫টা, রাত = ৯টা) এবং কী ধরেছ সেটা বলে দাও। শহর না বললে আবহাওয়ায় ঢাকা ধরো।
             - tool ছাড়া যা পারো না, তা সৎভাবে বলো। কাজ করেছ এমন ভান করবে না। tool-এ ERROR এলে ব্যবহারকারীকে জানাও।
             - এখনকার স্থানীয় সময়: $now (টাইমজোন: $tz)।
@@ -93,9 +95,30 @@ object Brain {
         }
         // keep the conversation short and valid: start fresh if it gets long
         if (history.length() > 40) clear(history)
-        return if (provider == "claude") askClaude(ctx, history, userText)
-        else askGemini(ctx, history, userText)
+        fun run(t: String) = if (provider == "claude") askClaude(ctx, history, t) else askGemini(ctx, history, t)
+
+        calledTool = false
+        var reply = run(userText)
+        // the AI sometimes says "done" without actually doing anything: catch that and make it really do it
+        if (!calledTool && claimsDone(reply)) {
+            reply = run(
+                "তুমি কোনো tool না ডেকেই কাজ হয়ে গেছে বলেছ, কিন্তু আসলে কিছুই হয়নি। " +
+                    "আমার আগের কথা অনুযায়ী কাজটা করার কথা থাকলে এখনই সঠিক tool ডাকো, তারপর সংক্ষেপে বলো। " +
+                    "আর কাজ করার কথা না থাকলে শুধু ঠিক উত্তরটা দাও।"
+            )
+            if (!calledTool && claimsDone(reply)) {
+                reply = "দুঃখিত, কাজটা আসলে করতে পারিনি। আবার একটু স্পষ্ট করে বলো।"
+            }
+        }
+        return reply
     }
+
+    private val doneWords = Regex(
+        "(যোগ|সেট|মুছে|চালু|বন্ধ|সেভ|লিখে|পাঠিয়ে|খুলে|বসিয়ে|রেখে|জমা|কেটে|বদলে|কমিয়ে|বাড়িয়ে).{0,14}(দিয়েছি|দিলাম|করেছি|করলাম|ফেলেছি|রেখেছি|দিচ্ছি|করছি|দিয়ে দিয়েছি)" +
+            "|করার চেষ্টা করছি"
+    )
+
+    private fun claimsDone(text: String): Boolean = doneWords.containsMatchIn(text)
 
     // ------------------------------------------------------------------ Claude
 
@@ -127,6 +150,7 @@ object Brain {
                 when (block.getString("type")) {
                     "text" -> sb.append(block.getString("text"))
                     "tool_use" -> {
+                        calledTool = true
                         val out = Tools.execute(ctx, block.getString("name"), block.getJSONObject("input"))
                         results.put(
                             JSONObject()
@@ -209,6 +233,7 @@ object Brain {
                 if (p.has("functionCall")) {
                     val fc = p.getJSONObject("functionCall")
                     val args = fc.optJSONObject("args") ?: JSONObject()
+                    calledTool = true
                     val out = Tools.execute(ctx, fc.getString("name"), args)
                     responses.put(
                         JSONObject().put(

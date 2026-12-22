@@ -149,7 +149,7 @@ class ChatActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (known != ChatStore.count(this)) {
             renderAll()
-            if (!busy) Brain.seed(this, history, ChatStore.recent(this, 12))
+            if (!busy) Brain.seed(this, history, ChatStore.recent(this, 6))
         }
     }
 

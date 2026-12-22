@@ -55,7 +55,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         buildUi()
         tts = TextToSpeech(this, this)
-        Brain.seed(this, history, ChatStore.recent(this, 12))
+        Brain.seed(this, history, ChatStore.recent(this, 6))
         if (!handleExtras(intent)) startFlow()
     }
 
