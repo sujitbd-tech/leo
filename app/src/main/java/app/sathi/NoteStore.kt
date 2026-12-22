@@ -40,4 +40,8 @@ object NoteStore {
         save(c, list.filter { it.id != id })
         return true
     }
+
+    fun update(c: Context, id: Int, text: String) {
+        save(c, all(c).map { if (it.id == id) it.copy(text = text.trim()) else it })
+    }
 }

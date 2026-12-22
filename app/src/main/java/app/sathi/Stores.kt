@@ -67,6 +67,16 @@ object ExpenseStore {
         return out
     }
 
+    fun remove(c: Context, time: Long) {
+        val arr = JSONArray(sp(c).getString("list", "[]") ?: "[]")
+        val out = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.getLong("time") != time) out.put(o)
+        }
+        sp(c).edit().putString("list", out.toString()).apply()
+    }
+
     fun add(c: Context, amount: Double, note: String, category: String = "") {
         val arr = JSONArray(sp(c).getString("list", "[]") ?: "[]")
         arr.put(JSONObject().put("amount", amount).put("note", note).put("time", System.currentTimeMillis()).put("category", category))
@@ -188,10 +198,83 @@ object DebtStore {
         return id
     }
 
+    fun remove(c: Context, id: Int) {
+        save(c, all(c).filter { it.id != id })
+    }
+
     fun settle(c: Context, id: Int): Boolean {
         val l = all(c)
         if (l.none { it.id == id }) return false
         save(c, l.map { if (it.id == id) it.copy(settled = true) else it })
+        return true
+    }
+}
+
+/** The saved chat: both typed and spoken messages end up here. */
+object ChatStore {
+    data class Msg(val role: String, val text: String, val time: Long)
+
+    private fun sp(c: Context) = c.getSharedPreferences("chat", Context.MODE_PRIVATE)
+
+    fun all(c: Context): List<Msg> {
+        val arr = JSONArray(sp(c).getString("list", "[]") ?: "[]")
+        val out = ArrayList<Msg>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            out.add(Msg(o.getString("r"), o.getString("t"), o.getLong("time")))
+        }
+        return out
+    }
+
+    fun count(c: Context): Int = all(c).size
+
+    fun add(c: Context, role: String, text: String) {
+        var list = all(c) + Msg(role, text, System.currentTimeMillis())
+        if (list.size > 300) list = list.takeLast(200)
+        val arr = JSONArray()
+        for (m in list) arr.put(JSONObject().put("r", m.role).put("t", m.text).put("time", m.time))
+        sp(c).edit().putString("list", arr.toString()).apply()
+    }
+
+    fun clear(c: Context) = sp(c).edit().putString("list", "[]").apply()
+
+    fun recent(c: Context, n: Int): List<Pair<String, String>> = all(c).takeLast(n).map { Pair(it.role, it.text) }
+}
+
+/** Save everything to one file and bring it back (API keys are never included). */
+object Backup {
+    private val files = listOf("notes", "debts", "expenses", "shopping", "habits")
+
+    fun export(c: Context): String {
+        val root = JSONObject().put("app", "leo").put("version", 1)
+        for (n in files) {
+            val o = JSONObject()
+            for ((k, v) in c.getSharedPreferences(n, Context.MODE_PRIVATE).all) o.put(k, v)
+            root.put(n, o)
+        }
+        root.put("budget", Extra.budget(c))
+        return root.toString(2)
+    }
+
+    fun import(c: Context, text: String): Boolean {
+        val root = JSONObject(text)
+        if (root.optString("app") != "leo") return false
+        for (n in files) {
+            val o = root.optJSONObject(n) ?: continue
+            val e = c.getSharedPreferences(n, Context.MODE_PRIVATE).edit().clear()
+            val keys = o.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                when (val v = o.get(k)) {
+                    is String -> e.putString(k, v)
+                    is Int -> e.putInt(k, v)
+                    is Boolean -> e.putBoolean(k, v)
+                    is Number -> e.putFloat(k, v.toFloat())
+                }
+            }
+            e.apply()
+        }
+        Extra.setBudget(c, root.optDouble("budget", 0.0))
         return true
     }
 }

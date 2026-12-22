@@ -64,6 +64,16 @@ class MainActivity : Activity() {
         val name = Ui.tv(this, "Leo", 24f, p.text, true)
         name.setPadding(dp(10), 0, 0, 0)
         top.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        fun gap(v: View): View {
+            (v.layoutParams as LinearLayout.LayoutParams).rightMargin = dp(8)
+            return v
+        }
+        top.addView(gap(Ui.roundIconButton(this, p, R.drawable.ic_book, "আমার খাতা") {
+            startActivity(Intent(this, KhataActivity::class.java))
+        }))
+        top.addView(gap(Ui.roundIconButton(this, p, R.drawable.ic_chat, "চ্যাট") {
+            startActivity(Intent(this, ChatActivity::class.java))
+        }))
         top.addView(Ui.roundIconButton(this, p, R.drawable.ic_sliders, "সেটিংস") {
             startActivity(Intent(this, SettingsActivity::class.java))
         })

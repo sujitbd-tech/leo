@@ -52,8 +52,16 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         buildUi()
         tts = TextToSpeech(this, this)
+        Brain.seed(this, history, ChatStore.recent(this, 12))
         pendingSpeak = intent.getStringExtra("speak")
-        if (pendingSpeak == null) startFlow() else setStatus("Leo")
+        if (intent.getBooleanExtra("camera", false)) {
+            setStatus("Leo")
+            takePhoto()
+        } else if (pendingSpeak == null) {
+            startFlow()
+        } else {
+            setStatus("Leo")
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -318,6 +326,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
         gotResult = true
         busy = true
         youView.text = "\u201C$text\u201D"
+        ChatStore.add(this, "u", text)
         setStatus("ভাবছি…")
         executor.execute {
             val reply = try {
@@ -333,6 +342,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
                 busy = false
                 setStatus("Leo")
                 replyView.text = reply
+                ChatStore.add(this@AssistantActivity, "l", reply)
                 speak(reply)
             }
         }
@@ -413,6 +423,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
         busy = true
         youView.text = ""
         replyView.text = ""
+        ChatStore.add(this, "u", "📷 (ছবি পাঠালাম)")
         setStatus("ছবি দেখছি…")
         executor.execute {
             val reply = try {
@@ -434,6 +445,7 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
                 busy = false
                 setStatus("Leo")
                 replyView.text = reply
+                ChatStore.add(this@AssistantActivity, "l", reply)
                 speak(reply)
             }
         }

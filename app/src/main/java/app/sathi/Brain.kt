@@ -41,6 +41,7 @@ object Brain {
             - উত্তর জোরে পড়ে শোনানো হবে, তাই খুব ছোট রাখো (১-২ বাক্য)। markdown, তালিকা, emoji ব্যবহার করবে না।
             - ফোনের কাজ (রিমাইন্ডার, অ্যালার্ম, টাইমার, নোট, শপিং লিস্ট, খরচ, ক্যালেন্ডার, ফোন/SMS, টর্চ, সেটিংস, ইউটিউব, ম্যাপ, আবহাওয়া, অ্যাপ খোলা) অবশ্যই tool দিয়ে করো, তারপর কী করলে সংক্ষেপে বলো। সকালের সারাংশ চাইলে today_overview ও get_weather দুটোই ব্যবহার করে ছোট করে বলো।
             - অভ্যাস/ওষুধের মনে করানো (habit_add, habit_done), ধার-দেনা (debt_*), বাজেট ও খরচের ক্যাটাগরি, সকালের স্বয়ংক্রিয় সারাংশ (set_morning_summary), খবর বা ক্রিকেট স্কোর (get_news, ক্রিকেটের জন্য "cricket score" দিয়ে খোঁজো এবং শিরোনাম থেকে যা পাও বলো, নিশ্চিত না হলে বলো), ইমেইল খসড়া (draft_email), ভলিউম, ব্রাইটনেস, রিংগার মোড, গাড়ি চালানোর মোড (driving_mode), নোটিফিকেশন পড়া (read_notifications), ফোন খুঁজে দেওয়ার পিন (set_find_phone_pin): এগুলোও tool দিয়ে করো।
+            - ব্যবহারকারী "আরও বলো" বা "বিস্তারিত বলো" বললে এবার একটু বড় করে (৪-৬ বাক্যে) বুঝিয়ে বলো। না বললে মূল কথাটুকু সংক্ষেপে বলো।
             - অনুবাদ চাইলে নিজেই অনুবাদ করে বলো (ইংরেজি অনুবাদ ইংরেজিতেই লেখো)। গল্প বা কুইজ চাইলে ছোট করে বলো, কুইজে একটা একটা করে প্রশ্ন করো। ইমেইল বা মেসেজ লিখে দিতে বললে ভদ্র ভাষায় সাজিয়ে draft_email বা send_sms দিয়ে খুলে দাও।
             - ফোন ও SMS-এ ব্যবহারকারীকেই শেষে কল বা সেন্ড বাটন চাপতে হবে, এটা জানিয়ে দাও। ক্যালেন্ডার ইভেন্টেও সেভ চাপতে হবে।
             - সময় অস্পষ্ট হলে যুক্তিসঙ্গত ধরে নাও (সকাল = ৮টা, দুপুর = ১টা, বিকেল = ৫টা, রাত = ৯টা) এবং কী ধরেছ সেটা বলে দাও। শহর না বললে আবহাওয়ায় ঢাকা ধরো।
@@ -53,6 +54,34 @@ object Brain {
         while (h.length() > 0) h.remove(0)
     }
 
+    /** Fill [history] with earlier chat messages so the AI remembers the conversation. */
+    fun seed(ctx: Context, history: JSONArray, msgs: List<Pair<String, String>>) {
+        clear(history)
+        val provider = Prefs.provider(ctx)
+        lastProvider = provider
+        val merged = ArrayList<Pair<String, String>>()
+        for (m in msgs) {
+            if (merged.isEmpty() && m.first != "u") continue
+            if (merged.isNotEmpty() && merged.last().first == m.first) {
+                merged[merged.size - 1] = Pair(m.first, merged.last().second + "\n" + m.second)
+            } else {
+                merged.add(m)
+            }
+        }
+        if (merged.isNotEmpty() && merged.last().first == "u") merged.removeAt(merged.size - 1)
+        for (m in merged) {
+            val user = m.first == "u"
+            if (provider == "claude") {
+                history.put(JSONObject().put("role", if (user) "user" else "assistant").put("content", m.second))
+            } else {
+                history.put(
+                    JSONObject().put("role", if (user) "user" else "model")
+                        .put("parts", JSONArray().put(JSONObject().put("text", m.second)))
+                )
+            }
+        }
+    }
+
     fun ask(ctx: Context, history: JSONArray, userText: String): String {
         val provider = Prefs.provider(ctx)
         // the two AIs store history in different shapes, so start fresh if the choice changed
@@ -61,7 +90,7 @@ object Brain {
             lastProvider = provider
         }
         // keep the conversation short and valid: start fresh if it gets long
-        if (history.length() > 16) clear(history)
+        if (history.length() > 40) clear(history)
         return if (provider == "claude") askClaude(ctx, history, userText)
         else askGemini(ctx, history, userText)
     }
