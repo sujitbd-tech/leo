@@ -40,6 +40,8 @@ object Brain {
             কাজের নিয়ম:
             - উত্তর জোরে পড়ে শোনানো হবে, তাই খুব ছোট রাখো (১-২ বাক্য)। markdown, তালিকা, emoji ব্যবহার করবে না।
             - ফোনের কাজ (রিমাইন্ডার, অ্যালার্ম, টাইমার, নোট, শপিং লিস্ট, খরচ, ক্যালেন্ডার, ফোন/SMS, টর্চ, সেটিংস, ইউটিউব, ম্যাপ, আবহাওয়া, অ্যাপ খোলা) অবশ্যই tool দিয়ে করো, তারপর কী করলে সংক্ষেপে বলো। সকালের সারাংশ চাইলে today_overview ও get_weather দুটোই ব্যবহার করে ছোট করে বলো।
+            - অভ্যাস/ওষুধের মনে করানো (habit_add, habit_done), ধার-দেনা (debt_*), বাজেট ও খরচের ক্যাটাগরি, সকালের স্বয়ংক্রিয় সারাংশ (set_morning_summary), খবর বা ক্রিকেট স্কোর (get_news, ক্রিকেটের জন্য "cricket score" দিয়ে খোঁজো এবং শিরোনাম থেকে যা পাও বলো, নিশ্চিত না হলে বলো), ইমেইল খসড়া (draft_email), ভলিউম, ব্রাইটনেস, রিংগার মোড, গাড়ি চালানোর মোড (driving_mode), নোটিফিকেশন পড়া (read_notifications), ফোন খুঁজে দেওয়ার পিন (set_find_phone_pin): এগুলোও tool দিয়ে করো।
+            - অনুবাদ চাইলে নিজেই অনুবাদ করে বলো (ইংরেজি অনুবাদ ইংরেজিতেই লেখো)। গল্প বা কুইজ চাইলে ছোট করে বলো, কুইজে একটা একটা করে প্রশ্ন করো। ইমেইল বা মেসেজ লিখে দিতে বললে ভদ্র ভাষায় সাজিয়ে draft_email বা send_sms দিয়ে খুলে দাও।
             - ফোন ও SMS-এ ব্যবহারকারীকেই শেষে কল বা সেন্ড বাটন চাপতে হবে, এটা জানিয়ে দাও। ক্যালেন্ডার ইভেন্টেও সেভ চাপতে হবে।
             - সময় অস্পষ্ট হলে যুক্তিসঙ্গত ধরে নাও (সকাল = ৮টা, দুপুর = ১টা, বিকেল = ৫টা, রাত = ৯টা) এবং কী ধরেছ সেটা বলে দাও। শহর না বললে আবহাওয়ায় ঢাকা ধরো।
             - tool ছাড়া যা পারো না, তা সৎভাবে বলো। কাজ করেছ এমন ভান করবে না। tool-এ ERROR এলে ব্যবহারকারীকে জানাও।
@@ -196,9 +198,51 @@ object Brain {
         return if (finalText.isBlank()) "ঠিক আছে।" else finalText
     }
 
+    // ------------------------------------------------------------------ Photo question
+
+    /** One-shot: look at a photo and answer [question]. No tools, no history. */
+    fun describeImage(ctx: Context, jpeg: ByteArray, question: String): String {
+        val b64 = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
+        val sys = "তুমি Leo, একজন ভয়েস অ্যাসিস্ট্যান্ট। ছবি দেখে সহজ কথ্য বাংলায় ১-৩ বাক্যে উত্তর দাও (জোরে পড়ে শোনানো হবে, তাই markdown বা তালিকা নয়)। ছবিতে লেখা থাকলে মূল কথাটা পড়ে বলো।"
+        if (Prefs.provider(ctx) == "claude") {
+            val content = JSONArray()
+                .put(JSONObject().put("type", "image").put("source", JSONObject()
+                    .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
+                .put(JSONObject().put("type", "text").put("text", question))
+            val body = JSONObject()
+                .put("model", Prefs.model(ctx)).put("max_tokens", 600).put("system", sys)
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+            val resp = postJson(CLAUDE_URL, mapOf("x-api-key" to Prefs.apiKey(ctx), "anthropic-version" to "2023-06-01"), body)
+            val arr = resp.getJSONArray("content")
+            val sb = StringBuilder()
+            for (i in 0 until arr.length()) {
+                val blk = arr.getJSONObject(i)
+                if (blk.getString("type") == "text") sb.append(blk.getString("text"))
+            }
+            return sb.toString().trim().ifBlank { "ছবি থেকে কিছু বুঝতে পারিনি।" }
+        }
+        val parts = JSONArray()
+            .put(JSONObject().put("text", question))
+            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", b64)))
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+            .put("generationConfig", JSONObject().put("maxOutputTokens", 1000))
+        val resp = postJson(GEMINI_BASE + Prefs.geminiModel(ctx) + ":generateContent", mapOf("x-goog-api-key" to Prefs.geminiKey(ctx)), body)
+        val ps = resp.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+        val sb = StringBuilder()
+        if (ps != null) {
+            for (i in 0 until ps.length()) {
+                val p = ps.getJSONObject(i)
+                if (p.has("text") && !p.optBoolean("thought", false)) sb.append(p.getString("text"))
+            }
+        }
+        return sb.toString().trim().ifBlank { "ছবি থেকে কিছু বুঝতে পারিনি।" }
+    }
+
     // ------------------------------------------------------------------ HTTP
 
-    private fun postJson(url: String, headers: Map<String, String>, body: JSONObject): JSONObject {
+    fun postJson(url: String, headers: Map<String, String>, body: JSONObject): JSONObject {
         val conn = URL(url).openConnection() as HttpURLConnection
         return try {
             conn.requestMethod = "POST"

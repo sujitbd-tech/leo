@@ -32,6 +32,8 @@ class MainActivity : Activity() {
     private lateinit var notesTitle: TextView
     private lateinit var notesBox: LinearLayout
     private lateinit var shopTitle: TextView
+    private lateinit var habitTitle: TextView
+    private lateinit var habitBox: LinearLayout
     private lateinit var shopBox: LinearLayout
     private var updating = false
     private var checking = false
@@ -121,6 +123,12 @@ class MainActivity : Activity() {
         notesBox = LinearLayout(this)
         notesBox.orientation = LinearLayout.VERTICAL
         root.addView(notesBox, Ui.lp(8, this))
+
+        habitTitle = Ui.tv(this, "অভ্যাস ও ওষুধ", 17f, p.text, true)
+        root.addView(habitTitle, Ui.lp(26, this))
+        habitBox = LinearLayout(this)
+        habitBox.orientation = LinearLayout.VERTICAL
+        root.addView(habitBox, Ui.lp(8, this))
 
         shopTitle = Ui.tv(this, "কেনাকাটা", 17f, p.text, true)
         root.addView(shopTitle, Ui.lp(26, this))
@@ -290,6 +298,27 @@ class MainActivity : Activity() {
                 true
             }
             shopBox.addView(t, Ui.lp(8, this))
+        }
+
+        habitBox.removeAllViews()
+        val habits = HabitStore.all(this)
+        habitTitle.visibility = if (habits.isEmpty()) View.GONE else View.VISIBLE
+        for (h in habits) {
+            val done = HabitStore.isDone(h)
+            val t = Ui.tv(this, (if (done) "✓  " else "○  ") + h.name, 15f, if (done) p.muted else p.text)
+            t.setPadding(dp(14), dp(12), dp(14), dp(12))
+            t.background = Ui.rounded(this, if (done) p.tint else p.surface, 18f, p.border)
+            val hid = h.id
+            t.setOnClickListener {
+                HabitStore.toggle(this, hid)
+                onResume()
+            }
+            t.setOnLongClickListener {
+                HabitStore.removeId(this, hid)
+                onResume()
+                true
+            }
+            habitBox.addView(t, Ui.lp(8, this))
         }
     }
 }

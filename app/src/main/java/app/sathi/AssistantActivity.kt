@@ -32,6 +32,8 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var actionIcon: ImageView
     private lateinit var p: Pal
     private var wave: WaveView? = null
+    private lateinit var camBtn: FrameLayout
+    private var pendingSpeak: String? = null
     private var listening = false
 
     private var recognizer: SpeechRecognizer? = null
@@ -50,13 +52,20 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         buildUi()
         tts = TextToSpeech(this, this)
-        startFlow()
+        pendingSpeak = intent.getStringExtra("speak")
+        if (pendingSpeak == null) startFlow() else setStatus("Leo")
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (!busy) startFlow()
+        val sp = intent.getStringExtra("speak")
+        if (sp != null) {
+            pendingSpeak = sp
+            if (ttsReady) playPending()
+        } else if (!busy) {
+            startFlow()
+        }
     }
 
     private fun startFlow() {
@@ -112,6 +121,14 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
 
+        camBtn = FrameLayout(this)
+        camBtn.isClickable = true
+        camBtn.isFocusable = true
+        camBtn.contentDescription = "ছবি দেখে বলো"
+        camBtn.background = Ui.rounded(this, p.surface, 26f, p.border)
+        camBtn.addView(Ui.icon(this, R.drawable.ic_camera, p.accent, 24), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        camBtn.setOnClickListener { if (!busy) takePhoto() }
+
         if (!p.dark) {
             // light: white bottom sheet over the dimmed screen
             root.setOnClickListener { finish() }
@@ -142,10 +159,12 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
             box.addView(replyView)
             card.addView(box, Ui.lp(12, this))
 
-            val alp = LinearLayout.LayoutParams(dp(64), dp(64))
-            alp.gravity = Gravity.CENTER_HORIZONTAL
-            alp.topMargin = dp(16)
-            card.addView(actionBtn, alp)
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER
+            row.addView(camBtn, LinearLayout.LayoutParams(dp(52), dp(52)).also { it.rightMargin = dp(22) })
+            row.addView(actionBtn, LinearLayout.LayoutParams(dp(64), dp(64)))
+            card.addView(row, Ui.lp(16, this))
 
             root.addView(
                 card,
@@ -182,9 +201,14 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
             val spacer = android.view.View(this)
             col.addView(spacer, LinearLayout.LayoutParams(0, 0, 1f))
 
-            val alp = LinearLayout.LayoutParams(dp(68), dp(68))
-            alp.gravity = Gravity.CENTER_HORIZONTAL
-            col.addView(actionBtn, alp)
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER
+            row.addView(camBtn, LinearLayout.LayoutParams(dp(52), dp(52)).also { it.rightMargin = dp(22) })
+            row.addView(actionBtn, LinearLayout.LayoutParams(dp(68), dp(68)))
+            col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.gravity = Gravity.CENTER_HORIZONTAL
+            })
 
             root.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
@@ -331,21 +355,88 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
-        val loc = if (Prefs.lang(this).startsWith("en")) Locale.US else Locale("bn", "BD")
-        val r = tts?.setLanguage(loc)
-        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
-            voiceMissing = true
-        }
         ttsReady = true
+        playPending()
+    }
+
+    private fun playPending() {
+        val t = pendingSpeak ?: return
+        pendingSpeak = null
+        youView.text = ""
+        replyView.text = t
+        speak(t)
     }
 
     private fun speak(text: String) {
         if (!ttsReady) return
-        if (voiceMissing) {
-            setStatus("বাংলা ভয়েস নেই: ফোনের Settings > Text-to-speech এ Google এর বাংলা ভয়েস নামাও।")
+        val latin = Extra.isLatin(text)
+        val loc = if (latin || Prefs.lang(this).startsWith("en")) Locale.US else Locale("bn", "BD")
+        val r = tts?.setLanguage(loc)
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+            setStatus("এই ভাষার ভয়েস নেই: ফোনের Settings > Text-to-speech এ Google এর ভয়েস নামাও।")
             return
         }
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reply")
+    }
+
+    // ---------- Photo ----------
+
+    private fun takePhoto() {
+        if (Prefs.activeKey(this).isBlank()) {
+            setStatus("আগে Leo অ্যাপ খুলে API key বসাও।")
+            return
+        }
+        recognizer?.cancel()
+        setListening(false)
+        tts?.stop()
+        PhotoProvider.file(this).delete()
+        val i = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+            .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, PhotoProvider.URI)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        i.clipData = android.content.ClipData.newRawUri("", PhotoProvider.URI)
+        try {
+            startActivityForResult(i, 2)
+        } catch (e: Exception) {
+            setStatus("ক্যামেরা অ্যাপ খুলতে পারিনি।")
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 2) return
+        val f = PhotoProvider.file(this)
+        if (resultCode != RESULT_OK || !f.exists() || f.length() == 0L) {
+            setStatus("ছবি তোলা হয়নি।")
+            return
+        }
+        busy = true
+        youView.text = ""
+        replyView.text = ""
+        setStatus("ছবি দেখছি…")
+        executor.execute {
+            val reply = try {
+                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(f.path, opts)
+                var sample = 1
+                while (maxOf(opts.outWidth, opts.outHeight) / sample > 1400) sample *= 2
+                val bmp = android.graphics.BitmapFactory.decodeFile(
+                    f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                ) ?: throw IOException("ছবি পড়া যায়নি")
+                val bos = java.io.ByteArrayOutputStream()
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bos)
+                Brain.describeImage(this@AssistantActivity, bos.toByteArray(), "এই ছবিতে কী আছে? লেখা থাকলে পড়ে বলো।")
+            } catch (e: Exception) {
+                friendly(e)
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                busy = false
+                setStatus("Leo")
+                replyView.text = reply
+                speak(reply)
+            }
+        }
     }
 
     override fun onDestroy() {

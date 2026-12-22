@@ -53,7 +53,7 @@ object ShoppingStore {
 
 /** Simple expense log kept on the phone. */
 object ExpenseStore {
-    data class Expense(val amount: Double, val note: String, val time: Long)
+    data class Expense(val amount: Double, val note: String, val time: Long, val category: String = "")
 
     private fun sp(c: Context) = c.getSharedPreferences("expenses", Context.MODE_PRIVATE)
 
@@ -62,14 +62,136 @@ object ExpenseStore {
         val out = ArrayList<Expense>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            out.add(Expense(o.getDouble("amount"), o.optString("note", ""), o.getLong("time")))
+            out.add(Expense(o.getDouble("amount"), o.optString("note", ""), o.getLong("time"), o.optString("category", "")))
         }
         return out
     }
 
-    fun add(c: Context, amount: Double, note: String) {
+    fun add(c: Context, amount: Double, note: String, category: String = "") {
         val arr = JSONArray(sp(c).getString("list", "[]") ?: "[]")
-        arr.put(JSONObject().put("amount", amount).put("note", note).put("time", System.currentTimeMillis()))
+        arr.put(JSONObject().put("amount", amount).put("note", note).put("time", System.currentTimeMillis()).put("category", category))
         sp(c).edit().putString("list", arr.toString()).apply()
+    }
+}
+
+/** Small simple preferences for the extra features. */
+object Extra {
+    private fun sp(c: Context) = c.getSharedPreferences("extra", Context.MODE_PRIVATE)
+    fun morning(c: Context): String = sp(c).getString("morning", "") ?: ""
+    fun setMorning(c: Context, v: String) = sp(c).edit().putString("morning", v).apply()
+    fun driving(c: Context): Boolean = sp(c).getBoolean("driving", false)
+    fun setDriving(c: Context, v: Boolean) = sp(c).edit().putBoolean("driving", v).apply()
+    fun pin(c: Context): String = sp(c).getString("pin", "") ?: ""
+    fun setPin(c: Context, v: String) = sp(c).edit().putString("pin", v.trim()).apply()
+    fun budget(c: Context): Double = sp(c).getFloat("budget", 0f).toDouble()
+    fun setBudget(c: Context, v: Double) = sp(c).edit().putFloat("budget", v.toFloat()).apply()
+
+    /** true if the text is mostly English letters (so it should be spoken with an English voice) */
+    fun isLatin(s: String): Boolean {
+        var latin = 0
+        var other = 0
+        for (ch in s) {
+            if (!ch.isLetter()) continue
+            if (ch.code < 0x250) latin++ else other++
+        }
+        return latin > 0 && latin >= other * 2
+    }
+}
+
+/** Daily habits and medicines, tick once a day. */
+object HabitStore {
+    data class Habit(val id: Int, val name: String, val doneDate: String, val rid: Int)
+
+    private fun sp(c: Context) = c.getSharedPreferences("habits", Context.MODE_PRIVATE)
+    private fun today() = java.time.LocalDate.now().toString()
+    fun isDone(h: Habit) = h.doneDate == today()
+
+    fun all(c: Context): List<Habit> {
+        val arr = JSONArray(sp(c).getString("list", "[]") ?: "[]")
+        val out = ArrayList<Habit>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            out.add(Habit(o.getInt("id"), o.getString("name"), o.optString("done", ""), o.optInt("rid", 0)))
+        }
+        return out
+    }
+
+    private fun save(c: Context, list: List<Habit>) {
+        val arr = JSONArray()
+        for (h in list) arr.put(JSONObject().put("id", h.id).put("name", h.name).put("done", h.doneDate).put("rid", h.rid))
+        sp(c).edit().putString("list", arr.toString()).apply()
+    }
+
+    fun add(c: Context, name: String, rid: Int): Habit {
+        val id = sp(c).getInt("next", 1)
+        sp(c).edit().putInt("next", id + 1).apply()
+        val h = Habit(id, name.trim(), "", rid)
+        save(c, all(c) + h)
+        return h
+    }
+
+    /** mark the habit whose name contains [part] as done today */
+    fun markDone(c: Context, part: String): String? {
+        val list = all(c)
+        val q = part.trim().lowercase()
+        val h = list.firstOrNull { it.name.lowercase().contains(q) || q.contains(it.name.lowercase()) } ?: return null
+        save(c, list.map { if (it.id == h.id) it.copy(doneDate = today()) else it })
+        return h.name
+    }
+
+    fun toggle(c: Context, id: Int) {
+        save(c, all(c).map { if (it.id == id) it.copy(doneDate = if (isDone(it)) "" else today()) else it })
+    }
+
+    fun remove(c: Context, part: String): String? {
+        val list = all(c)
+        val q = part.trim().lowercase()
+        val h = list.firstOrNull { it.name.lowercase().contains(q) || q.contains(it.name.lowercase()) } ?: return null
+        if (h.rid != 0) ReminderStore.remove(c, h.rid)
+        save(c, list.filter { it.id != h.id })
+        return h.name
+    }
+
+    fun removeId(c: Context, id: Int) {
+        val h = all(c).firstOrNull { it.id == id } ?: return
+        if (h.rid != 0) ReminderStore.remove(c, h.rid)
+        save(c, all(c).filter { it.id != id })
+    }
+}
+
+/** Who owes whom. */
+object DebtStore {
+    data class Debt(val id: Int, val person: String, val amount: Double, val gave: Boolean, val settled: Boolean)
+
+    private fun sp(c: Context) = c.getSharedPreferences("debts", Context.MODE_PRIVATE)
+
+    fun all(c: Context): List<Debt> {
+        val arr = JSONArray(sp(c).getString("list", "[]") ?: "[]")
+        val out = ArrayList<Debt>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            out.add(Debt(o.getInt("id"), o.getString("person"), o.getDouble("amount"), o.getBoolean("gave"), o.optBoolean("settled", false)))
+        }
+        return out
+    }
+
+    private fun save(c: Context, list: List<Debt>) {
+        val arr = JSONArray()
+        for (d in list) arr.put(JSONObject().put("id", d.id).put("person", d.person).put("amount", d.amount).put("gave", d.gave).put("settled", d.settled))
+        sp(c).edit().putString("list", arr.toString()).apply()
+    }
+
+    fun add(c: Context, person: String, amount: Double, gave: Boolean): Int {
+        val id = sp(c).getInt("next", 1)
+        sp(c).edit().putInt("next", id + 1).apply()
+        save(c, all(c) + Debt(id, person.trim(), amount, gave, false))
+        return id
+    }
+
+    fun settle(c: Context, id: Int): Boolean {
+        val l = all(c)
+        if (l.none { it.id == id }) return false
+        save(c, l.map { if (it.id == id) it.copy(settled = true) else it })
+        return true
     }
 }

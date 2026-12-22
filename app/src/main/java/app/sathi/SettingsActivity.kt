@@ -33,6 +33,7 @@ class SettingsActivity : Activity() {
     private lateinit var notifPill: TextView
     private lateinit var installPill: TextView
     private lateinit var batteryPill: TextView
+    private lateinit var listenerPill: TextView
 
     private val providerCodes = arrayOf("gemini", "claude")
     private val langCodes = arrayOf("bn-BD", "en-US")
@@ -211,6 +212,7 @@ class SettingsActivity : Activity() {
         notifPill = pill()
         installPill = pill()
         batteryPill = pill()
+        listenerPill = pill()
         permRow(perms, "মাইক", micPill) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
         }
@@ -232,6 +234,9 @@ class SettingsActivity : Activity() {
             } catch (e: Exception) {
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
+        }
+        permRow(perms, "নোটিফিকেশন পড়া (গাড়ি চালানোর মোড)", listenerPill) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         root.addView(perms, Ui.lp(14, this))
 
@@ -278,6 +283,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun refreshPills() {
+        val en = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
+        setPill(listenerPill, en.contains(packageName))
         setPill(micPill, checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         setPill(
             notifPill,

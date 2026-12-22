@@ -78,10 +78,15 @@ object MoreTools {
         .put(tool("shopping_remove", "Remove an item from the shopping list by id.",
             JSONObject().put("id", num("Item id.")), listOf("id")))
         .put(tool("expense_add", "Record money the user spent.",
-            JSONObject().put("amount", dbl("Amount in taka.")).put("note", str("What it was for.")),
+            JSONObject().put("amount", dbl("Amount in taka.")).put("note", str("What it was for."))
+                .put("category", str("Optional category, e.g. food, transport, bills, shopping, other.")),
             listOf("amount", "note")))
         .put(tool("expense_summary", "Total spending for a period.",
             JSONObject().put("period", str("today, week or month.")), listOf("period")))
+        .also { a ->
+            val extra = ExtraTools.definitions()
+            for (k in 0 until extra.length()) a.put(extra.get(k))
+        }
         .put(tool("today_overview", "Get today's reminders, calendar events, shopping items and notes in one go, for a morning summary.",
             JSONObject(), listOf()))
 
@@ -112,19 +117,19 @@ object MoreTools {
                 }
                 "shopping_remove" -> if (ShoppingStore.remove(ctx, i.getInt("id"))) "OK: removed" else "ERROR: no item with that id"
                 "expense_add" -> {
-                    ExpenseStore.add(ctx, i.getDouble("amount"), i.optString("note", ""))
+                    ExpenseStore.add(ctx, i.getDouble("amount"), i.optString("note", ""), i.optString("category", ""))
                     "OK: expense recorded"
                 }
                 "expense_summary" -> expenseSummary(ctx, i.optString("period", "today"))
                 "today_overview" -> overview(ctx)
-                else -> null
+                else -> ExtraTools.execute(ctx, name, i)
             }
         } catch (e: Exception) {
             "ERROR: ${e.message ?: e.javaClass.simpleName}"
         }
     }
 
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     private fun view(ctx: Context, url: String, ok: String): String {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -132,7 +137,7 @@ object MoreTools {
     }
 
     /** Ask for a permission; if it is missing the user is asked now and must repeat the request. */
-    private fun ensure(ctx: Context, perm: String): Boolean {
+    fun ensure(ctx: Context, perm: String): Boolean {
         if (ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) return true
         if (ctx is Activity) ctx.runOnUiThread { ctx.requestPermissions(arrayOf(perm), 30) }
         return false
@@ -244,7 +249,7 @@ object MoreTools {
         else -> "unknown"
     }
 
-    private fun weather(city: String): String {
+    fun weather(city: String): String {
         val g = get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=" + enc(city))
         val res = g.optJSONArray("results") ?: return "ERROR: city '$city' not found"
         val r = res.getJSONObject(0)
@@ -313,8 +318,12 @@ object MoreTools {
         val list = ExpenseStore.all(ctx).filter { it.time >= from }
         if (list.isEmpty()) return "No expenses in this period."
         val total = list.sumOf { it.amount }
-        val lines = list.takeLast(8).joinToString("; ") { "${it.amount} (${it.note})" }
-        return "Total $total taka in ${list.size} entries. Latest: $lines"
+        val lines = list.takeLast(6).joinToString("; ") { "${it.amount} (${it.note})" }
+        val byCat = list.groupBy { it.category.ifBlank { "other" } }
+            .map { e -> e.key + " " + e.value.sumOf { it.amount } }.joinToString(", ")
+        val budget = Extra.budget(ctx)
+        val bud = if (budget > 0 && period == "month") " Monthly budget $budget, remaining ${budget - total}." else ""
+        return "Total $total taka in ${list.size} entries. By category: $byCat. Latest: $lines.$bud"
     }
 
     private fun overview(ctx: Context): String {

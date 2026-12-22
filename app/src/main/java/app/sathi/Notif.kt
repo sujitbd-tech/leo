@@ -47,4 +47,25 @@ object Notif {
             .build()
         c.getSystemService(NotificationManager::class.java).notify(id, n)
     }
+
+    /** A summary notification; tapping it opens Leo, which reads the text aloud. */
+    fun showBrief(c: Context, id: Int, title: String, text: String) {
+        ensureChannel(c)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val open = PendingIntent.getActivity(
+            c, id, Intent(c, AssistantActivity::class.java).putExtra("speak", text),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = Notification.Builder(c, CHANNEL)
+            .setSmallIcon(R.drawable.ic_mic)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        c.getSystemService(NotificationManager::class.java).notify(id, n)
+    }
 }
