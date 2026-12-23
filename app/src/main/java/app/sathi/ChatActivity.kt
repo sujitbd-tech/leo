@@ -60,7 +60,15 @@ class ChatActivity : Activity(), TextToSpeech.OnInitListener {
         bar.addView(Ui.roundIconButton(this, p, R.drawable.ic_back, "পেছনে") { finish() })
         val title = Ui.tv(this, "Leo চ্যাট", 22f, p.text, true)
         title.setPadding(dp(14), 0, 0, 0)
-        bar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(title)
+        val ver = try {
+            "v" + packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (e: Exception) {
+            ""
+        }
+        val verView = Ui.tv(this, ver, 12f, p.muted)
+        verView.setPadding(dp(8), 0, 0, 0)
+        bar.addView(verView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val clear = Ui.tv(this, "মুছো", 14f, p.errFg, true)
         clear.setPadding(dp(14), dp(8), dp(14), dp(8))
         clear.background = Ui.rounded(this, p.surface, 20f, p.border)
@@ -166,7 +174,7 @@ class ChatActivity : Activity(), TextToSpeech.OnInitListener {
             hint.gravity = Gravity.CENTER
             list.addView(hint, Ui.lp(80, this))
         }
-        for (m in msgs) addBubble(m.role == "u", m.text)
+        for (m in msgs) addBubble(m.role == "u", m.text.replace("\u2063", ""))
         scrollDown()
     }
 
@@ -175,7 +183,7 @@ class ChatActivity : Activity(), TextToSpeech.OnInitListener {
         t.setPadding(dp(14), dp(10), dp(14), dp(10))
         t.maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
         t.background = if (user) Ui.rounded(this, p.accent, 20f) else Ui.rounded(this, p.surface, 20f, p.border)
-        if (!user) t.setOnClickListener { speak(text) }
+        if (!user) t.setOnClickListener { speak(text.substringBefore("\n⚙")) }
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.gravity = if (user) Gravity.END else Gravity.START
         lp.topMargin = dp(8)
@@ -204,11 +212,12 @@ class ChatActivity : Activity(), TextToSpeech.OnInitListener {
         scrollDown()
         busy = true
         executor.execute {
-            val reply = try {
+            var reply = try {
                 Brain.ask(this@ChatActivity, history, text)
             } catch (e: Exception) {
                 friendly(e)
             }
+            reply += Brain.footer()
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 busy = false
@@ -216,7 +225,7 @@ class ChatActivity : Activity(), TextToSpeech.OnInitListener {
                 thinking = null
                 ChatStore.add(this@ChatActivity, "l", reply)
                 known = ChatStore.count(this@ChatActivity)
-                addBubble(false, reply)
+                addBubble(false, reply.replace("\u2063", ""))
                 scrollDown()
             }
         }

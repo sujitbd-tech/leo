@@ -41,6 +41,8 @@ object ExtraTools2 {
             JSONObject().put("days", num("How many days ahead, e.g. 7 or 30.")), listOf("days")))
         .put(tool("media_control", "Control music/video playing in any app.",
             JSONObject().put("action", str("play_pause, next, previous or stop.")), listOf("action")))
+        .put(tool("show_alarms", "Open the clock app's alarm list so the user can switch alarms off or delete them. Leo cannot cancel alarms itself.",
+            JSONObject(), listOf()))
         .put(tool("phone_status", "Battery level, free storage and network type of this phone.", JSONObject(), listOf()))
         .put(tool("convert_currency", "Convert money between currencies using today's rate.",
             JSONObject().put("amount", dbl("Amount.")).put("from", str("3-letter code, e.g. USD, BDT, SAR.")).put("to", str("3-letter code.")),
@@ -79,6 +81,10 @@ object ExtraTools2 {
             else birthdays(ctx, i.optInt("days", 7)).ifEmpty { "No birthdays in that time." }
         }
         "media_control" -> media(ctx, i.getString("action"))
+        "show_alarms" -> {
+            ctx.startActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "OK: alarm list opened in the clock app"
+        }
         "phone_status" -> status(ctx)
         "convert_currency" -> currency(i.getDouble("amount"), i.getString("from"), i.getString("to"))
         "missed_calls" -> {
@@ -123,8 +129,8 @@ object ExtraTools2 {
             "OK: camera opened; the text in the photo will be saved as a note"
         }
         "bill_add" -> {
-            BillStore.add(ctx, i.getString("name"), i.optDouble("amount", 0.0), i.getInt("day"))
-            "OK: bill saved, monthly reminder on day ${i.getInt("day")}"
+            BillStore.add(ctx, i.getString("name"), if (i.has("amount")) LocalIntents.dbl(i, "amount") else 0.0, LocalIntents.int(i, "day"))
+            "OK: bill saved, monthly reminder on day ${LocalIntents.int(i, "day")}"
         }
         "bill_list" -> {
             val l = BillStore.all(ctx)

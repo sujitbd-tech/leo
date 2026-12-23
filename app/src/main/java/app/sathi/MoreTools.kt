@@ -79,7 +79,8 @@ object MoreTools {
             JSONObject().put("id", num("Item id.")), listOf("id")))
         .put(tool("expense_add", "Record money the user spent.",
             JSONObject().put("amount", dbl("Amount in taka.")).put("note", str("What it was for."))
-                .put("category", str("Optional category, e.g. food, transport, bills, shopping, other.")),
+                .put("category", str("Optional category, e.g. food, transport, bills, shopping, other."))
+                .put("days_ago", num("Optional: 1 if the expense was yesterday, 0 or omit for today.")),
             listOf("amount", "note")))
         .put(tool("expense_summary", "Total spending for a period.",
             JSONObject().put("period", str("today, week, month or last_month.")), listOf("period")))
@@ -117,7 +118,10 @@ object MoreTools {
                 }
                 "shopping_remove" -> if (ShoppingStore.remove(ctx, i.getInt("id"))) "OK: removed" else "ERROR: no item with that id"
                 "expense_add" -> {
-                    ExpenseStore.add(ctx, i.getDouble("amount"), i.optString("note", ""), i.optString("category", ""))
+                    ExpenseStore.add(
+                        ctx, LocalIntents.dbl(i, "amount"), i.optString("note", ""), i.optString("category", ""),
+                        System.currentTimeMillis() - i.optInt("days_ago", 0) * 86_400_000L
+                    )
                     "OK: expense recorded"
                 }
                 "expense_summary" -> expenseSummary(ctx, i.optString("period", "today"))
@@ -144,8 +148,8 @@ object MoreTools {
     }
 
     private fun setAlarm(ctx: Context, i: JSONObject): String {
-        val h = i.getInt("hour")
-        val m = i.getInt("minute")
+        val h = LocalIntents.int(i, "hour")
+        val m = LocalIntents.int(i, "minute")
         val intent = Intent(AlarmClock.ACTION_SET_ALARM)
             .putExtra(AlarmClock.EXTRA_HOUR, h)
             .putExtra(AlarmClock.EXTRA_MINUTES, m)

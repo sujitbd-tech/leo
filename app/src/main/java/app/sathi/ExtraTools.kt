@@ -81,12 +81,12 @@ object ExtraTools {
         "habit_remove" -> HabitStore.remove(ctx, i.getString("name"))?.let { "OK: $it removed" } ?: "ERROR: no habit like that"
         "set_morning_summary" -> morning(ctx, i.getString("time"))
         "set_budget" -> {
-            Extra.setBudget(ctx, i.getDouble("amount"))
+            Extra.setBudget(ctx, LocalIntents.dbl(i, "amount"))
             "OK: monthly budget set"
         }
         "debt_add" -> {
             val gave = i.getString("direction").lowercase().startsWith("g")
-            val id = DebtStore.add(ctx, i.getString("person"), i.getDouble("amount"), gave)
+            val id = DebtStore.add(ctx, i.getString("person"), LocalIntents.dbl(i, "amount"), gave)
             "OK: debt #$id recorded"
         }
         "debt_list" -> {

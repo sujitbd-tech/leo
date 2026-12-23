@@ -23,6 +23,15 @@ object Brain {
     private var lastProvider = ""
     private var calledTool = false
 
+    /** what was actually run for the last request (shown under the answer so you can see the truth) */
+    val actions = ArrayList<String>()
+
+    fun footer(): String = if (actions.isEmpty()) "" else "\n\u2063⚙ " + actions.joinToString(", ")
+
+    private fun note(name: String, out: String) {
+        actions.add(name + if (out.startsWith("ERROR")) " ✗" else " ✓")
+    }
+
     private fun systemPrompt(): String {
         val now = LocalDateTime.now()
             .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm, EEEE", Locale.ENGLISH))
@@ -48,6 +57,7 @@ object Brain {
             - অনুবাদ চাইলে নিজেই অনুবাদ করে বলো (ইংরেজি অনুবাদ ইংরেজিতেই লেখো)। গল্প বা কুইজ চাইলে ছোট করে বলো, কুইজে একটা একটা করে প্রশ্ন করো। ইমেইল বা মেসেজ লিখে দিতে বললে ভদ্র ভাষায় সাজিয়ে draft_email বা send_sms দিয়ে খুলে দাও।
             - ফোন ও SMS-এ ব্যবহারকারীকেই শেষে কল বা সেন্ড বাটন চাপতে হবে, এটা জানিয়ে দাও। ক্যালেন্ডার ইভেন্টেও সেভ চাপতে হবে।
             - খুব জরুরি: কোনো কাজ (রিমাইন্ডার, খরচ, নোট ইত্যাদি) করেছ বলার আগে অবশ্যই সেই tool সত্যিই ডাকবে। tool না ডেকে "করে দিয়েছি" বলা সম্পূর্ণ নিষেধ। আগের কথোপকথনে তুমি কীভাবে উত্তর দিয়েছিলে তা নকল করবে না, প্রতিবার নতুন করে ভেবে tool ডাকো।
+            - অ্যালার্ম তুমি বাতিল বা বন্ধ করতে পারো না। বন্ধ করতে বললে show_alarms দিয়ে ঘড়ির অ্যালার্ম তালিকা খুলে দাও আর ব্যবহারকারীকে নিজে বন্ধ করতে বলো। একই সময়ে আগেরটা থাকলে সেটা সরে যাবে না, এটা জানিয়ে দাও। বন্ধ করে দিয়েছ বলবে না।
             - সময় অস্পষ্ট হলে যুক্তিসঙ্গত ধরে নাও (সকাল = ৮টা, দুপুর = ১টা, বিকেল = ৫টা, রাত = ৯টা) এবং কী ধরেছ সেটা বলে দাও। শহর না বললে আবহাওয়ায় ঢাকা ধরো।
             - tool ছাড়া যা পারো না, তা সৎভাবে বলো। কাজ করেছ এমন ভান করবে না। tool-এ ERROR এলে ব্যবহারকারীকে জানাও।
             - এখনকার স্থানীয় সময়: $now (টাইমজোন: $tz)।
@@ -64,7 +74,8 @@ object Brain {
         val provider = Prefs.provider(ctx)
         lastProvider = provider
         val merged = ArrayList<Pair<String, String>>()
-        for (m in msgs) {
+        for (m0 in msgs) {
+            val m = Pair(m0.first, m0.second.substringBefore("\n\u2063"))
             if (merged.isEmpty() && m.first != "u") continue
             if (merged.isNotEmpty() && merged.last().first == m.first) {
                 merged[merged.size - 1] = Pair(m.first, merged.last().second + "\n" + m.second)
@@ -86,7 +97,7 @@ object Brain {
         }
     }
 
-    fun ask(ctx: Context, history: JSONArray, userText: String): String {
+    fun ask(ctx: Context, history: JSONArray, userText: String, alts: List<String> = emptyList()): String {
         val provider = Prefs.provider(ctx)
         // the two AIs store history in different shapes, so start fresh if the choice changed
         if (provider != lastProvider) {
@@ -97,8 +108,13 @@ object Brain {
         if (history.length() > 40) clear(history)
         fun run(t: String) = if (provider == "claude") askClaude(ctx, history, t) else askGemini(ctx, history, t)
 
+        actions.clear()
+        LocalIntents.tryHandle(ctx, userText)?.let { return it }
         calledTool = false
-        var reply = run(userText)
+        var reply = run(
+            if (alts.isEmpty()) userText
+            else userText + "\n(স্পিচ রিকগনিশনের অন্য সম্ভাব্য পাঠ, ভুল শোনা হলে বুঝতে কাজে লাগাও: " + alts.joinToString(" | ") + ")"
+        )
         // the AI sometimes says "done" without actually doing anything: catch that and make it really do it
         if (!calledTool && claimsDone(reply)) {
             reply = run(
@@ -152,6 +168,7 @@ object Brain {
                     "tool_use" -> {
                         calledTool = true
                         val out = Tools.execute(ctx, block.getString("name"), block.getJSONObject("input"))
+                        note(block.getString("name"), out)
                         results.put(
                             JSONObject()
                                 .put("type", "tool_result")
@@ -235,6 +252,7 @@ object Brain {
                     val args = fc.optJSONObject("args") ?: JSONObject()
                     calledTool = true
                     val out = Tools.execute(ctx, fc.getString("name"), args)
+                    note(fc.getString("name"), out)
                     responses.put(
                         JSONObject().put(
                             "functionResponse",

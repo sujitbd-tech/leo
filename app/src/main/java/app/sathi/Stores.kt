@@ -77,9 +77,9 @@ object ExpenseStore {
         sp(c).edit().putString("list", out.toString()).apply()
     }
 
-    fun add(c: Context, amount: Double, note: String, category: String = "") {
+    fun add(c: Context, amount: Double, note: String, category: String = "", time: Long = System.currentTimeMillis()) {
         val arr = JSONArray(sp(c).getString("list", "[]") ?: "[]")
-        arr.put(JSONObject().put("amount", amount).put("note", note).put("time", System.currentTimeMillis()).put("category", category))
+        arr.put(JSONObject().put("amount", amount).put("note", note).put("time", time).put("category", category))
         sp(c).edit().putString("list", arr.toString()).apply()
     }
 }

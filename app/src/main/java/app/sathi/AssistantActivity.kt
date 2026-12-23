@@ -393,21 +393,20 @@ class AssistantActivity : Activity(), TextToSpeech.OnInitListener {
         ChatStore.add(this, "u", text)
         setStatus("ভাবছি…")
         executor.execute {
-            val reply = try {
-                Brain.ask(
-                    this@AssistantActivity, history,
-                    if (alts.isEmpty()) text else text + "\n(স্পিচ রিকগনিশনের অন্য সম্ভাব্য পাঠ, ভুল শোনা হলে বুঝতে কাজে লাগাও: " + alts.joinToString(" | ") + ")"
-                )
+            var reply = try {
+                Brain.ask(this@AssistantActivity, history, text, alts)
             } catch (e: Exception) {
                 friendly(e)
             }
+            val spoken = reply
+            reply += Brain.footer()
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 busy = false
                 setStatus("Leo")
-                replyView.text = reply
+                replyView.text = reply.replace("\u2063", "")
                 ChatStore.add(this@AssistantActivity, "l", reply)
-                speak(reply)
+                speak(spoken)
             }
         }
     }
