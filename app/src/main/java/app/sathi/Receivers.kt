@@ -11,7 +11,19 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra("id", 0)
         val title = intent.getStringExtra("title") ?: "রিমাইন্ডার"
-        Notif.show(context, id, title, true)
+        val rem = ReminderStore.all(context).firstOrNull { it.id == id }
+        var rang = false
+        if (rem != null && rem.ring) {
+            try {
+                context.startForegroundService(
+                    Intent(context, AlarmService::class.java).putExtra("id", id).putExtra("title", title)
+                )
+                rang = true
+            } catch (e: Exception) {
+                // fall back to a normal notification below
+            }
+        }
+        if (!rang) Notif.show(context, id, title, true)
         ReminderStore.fired(context, id)
     }
 }

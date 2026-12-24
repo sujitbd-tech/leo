@@ -44,8 +44,9 @@ object MoreTools {
             )
 
     fun definitions(): JSONArray = JSONArray()
-        .put(tool("set_alarm", "Set a wake-up alarm in the phone's clock app at a clock time (24-hour).",
-            JSONObject().put("hour", num("Hour 0-23.")).put("minute", num("Minute 0-59.")).put("label", str("Optional label.")),
+        .put(tool("set_alarm", "Set a loud alarm (Leo's own, rings with a full-screen stop button) at a clock time (24-hour). Use for alarms and wake-up calls.",
+            JSONObject().put("hour", num("Hour 0-23.")).put("minute", num("Minute 0-59.")).put("label", str("Optional label."))
+                .put("repeat", str("Optional: \"daily\" for an alarm that rings every day.")),
             listOf("hour", "minute")))
         .put(tool("call_contact", "Find a person in the phone's contacts by name and open the dialer with their number (the user presses call). If the name is not found, try the English spelling.",
             JSONObject().put("name", str("Contact name.")), listOf("name")))
@@ -149,15 +150,16 @@ object MoreTools {
 
     private fun setAlarm(ctx: Context, i: JSONObject): String {
         val h = LocalIntents.int(i, "hour")
-        val m = LocalIntents.int(i, "minute")
-        val intent = Intent(AlarmClock.ACTION_SET_ALARM)
-            .putExtra(AlarmClock.EXTRA_HOUR, h)
-            .putExtra(AlarmClock.EXTRA_MINUTES, m)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, i.optString("label", ""))
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ctx.startActivity(intent)
-        return "OK: alarm set for %02d:%02d".format(h, m)
+        val min = LocalIntents.int(i, "minute")
+        if (h !in 0..23 || min !in 0..59) return "ERROR: invalid time"
+        var dt = LocalDateTime.of(LocalDate.now(), java.time.LocalTime.of(h, min))
+        if (!dt.isAfter(LocalDateTime.now())) dt = dt.plusDays(1)
+        val rep = if (i.optString("repeat", "") == "daily") "daily" else ""
+        val label = i.optString("label", "").ifBlank { "অ্যালার্ম" }
+        val millis = dt.atZone(zone).toInstant().toEpochMilli()
+        val r = ReminderStore.add(ctx, label, millis, rep, true)
+        return "OK: alarm #${r.id} set for ${dt.format(fmt)}" + (if (rep.isEmpty()) "" else " (daily)") +
+            ". It rings loudly with a stop button. Leo can cancel it with cancel_reminder."
     }
 
     private fun findContact(ctx: Context, name: String): Pair<String, String>? {

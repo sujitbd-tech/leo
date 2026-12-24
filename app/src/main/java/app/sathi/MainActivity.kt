@@ -265,7 +265,7 @@ class MainActivity : Activity() {
                 val col = LinearLayout(this)
                 col.orientation = LinearLayout.VERTICAL
                 col.setPadding(dp(12), 0, 0, 0)
-                col.addView(Ui.tv(this, r.title, 16f, p.text, true))
+                col.addView(Ui.tv(this, (if (r.ring) "⏰ " else "") + r.title, 16f, p.text, true))
                 col.addView(Ui.tv(this, Ui.whenText(r.timeMillis), 13f, p.muted))
                 row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 

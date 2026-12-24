@@ -9,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object ReminderStore {
-    data class Reminder(val id: Int, val title: String, val timeMillis: Long, val repeat: String = "")
+    data class Reminder(val id: Int, val title: String, val timeMillis: Long, val repeat: String = "", val ring: Boolean = false)
 
     private fun sp(c: Context) = c.getSharedPreferences("reminders", Context.MODE_PRIVATE)
 
@@ -18,7 +18,7 @@ object ReminderStore {
         val out = ArrayList<Reminder>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            out.add(Reminder(o.getInt("id"), o.getString("title"), o.getLong("time"), o.optString("repeat", "")))
+            out.add(Reminder(o.getInt("id"), o.getString("title"), o.getLong("time"), o.optString("repeat", ""), o.optBoolean("ring", false)))
         }
         return out.sortedBy { it.timeMillis }
     }
@@ -26,7 +26,7 @@ object ReminderStore {
     private fun save(c: Context, list: List<Reminder>) {
         val arr = JSONArray()
         for (r in list) {
-            arr.put(JSONObject().put("id", r.id).put("title", r.title).put("time", r.timeMillis).put("repeat", r.repeat))
+            arr.put(JSONObject().put("id", r.id).put("title", r.title).put("time", r.timeMillis).put("repeat", r.repeat).put("ring", r.ring))
         }
         sp(c).edit().putString("list", arr.toString()).apply()
     }
@@ -37,8 +37,8 @@ object ReminderStore {
         return n
     }
 
-    fun add(c: Context, title: String, timeMillis: Long, repeat: String = ""): Reminder {
-        val r = Reminder(nextId(c), title, timeMillis, repeat)
+    fun add(c: Context, title: String, timeMillis: Long, repeat: String = "", ring: Boolean = false): Reminder {
+        val r = Reminder(nextId(c), title, timeMillis, repeat, ring)
         save(c, all(c) + r)
         schedule(c, r)
         return r
