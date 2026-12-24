@@ -33,6 +33,8 @@ class AlarmService : Service() {
     private var vib: Vibrator? = null
     private val handler = Handler(Looper.getMainLooper())
     private var title = "অ্যালার্ম"
+    private var startedAt = 0L
+    private var powerReceiver: android.content.BroadcastReceiver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -122,10 +124,31 @@ class AlarmService : Service() {
             // ignore
         }
         handler.postDelayed({ stopAll() }, 120_000)
+        startedAt = System.currentTimeMillis()
+        if (powerReceiver == null) {
+            val rc = object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    val dt = System.currentTimeMillis() - startedAt
+                    // power button: screen goes off while ringing, or comes on after the alarm began in the dark
+                    if (intent.action == Intent.ACTION_SCREEN_OFF && dt > 1500) stopAll()
+                    else if (intent.action == Intent.ACTION_SCREEN_ON && dt > 5000) stopAll()
+                }
+            }
+            val f = android.content.IntentFilter(Intent.ACTION_SCREEN_OFF)
+            f.addAction(Intent.ACTION_SCREEN_ON)
+            registerReceiver(rc, f)
+            powerReceiver = rc
+        }
     }
 
     private fun stopAll() {
         handler.removeCallbacksAndMessages(null)
+        try {
+            powerReceiver?.let { unregisterReceiver(it) }
+        } catch (e: Exception) {
+            // ignore
+        }
+        powerReceiver = null
         try {
             player?.stop()
         } catch (e: Exception) {
